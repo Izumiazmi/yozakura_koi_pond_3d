@@ -1,0 +1,2926 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Yozakura Koi Pond 3D — Kolam Ikan Interaktif</title>
+
+  <!-- Google Fonts: Shippori Mincho, Inter, JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Shippori+Mincho:wght@500;700&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Three.js r128 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous"></script>
+
+  <!-- MediaPipe Hands (native getUserMedia + rAF, tanpa camera_utils) -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+  <style>
+    :root {
+      --bg-base: #060a11;
+      --sakura-pink: #f4a7b9;
+      --sakura-glow: rgba(244, 167, 185, 0.36);
+      --koi-red: #e64833;
+      --koi-gold: #d4af37;
+      --text-main: #ece6db;
+      --text-muted: #98a2ad;
+      --border-subtle: rgba(244, 167, 185, 0.28);
+
+      --font-display: "Shippori Mincho", serif;
+      --font-ui: "Inter", sans-serif;
+      --font-mono: "JetBrains Mono", monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-base);
+      color: var(--text-main);
+      font-family: var(--font-ui);
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+
+    /* ==================== PANGGUNG 3D FULL-SCREEN ==================== */
+    .pond-stage {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      overflow: hidden;
+      background: #060a11;
+      touch-action: none;
+      cursor: crosshair;
+    }
+
+    .pond-stage.dragging {
+      cursor: grabbing;
+    }
+
+    #pondCanvas3d {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    /* Vignette halus di tepian layar */
+    .pond-vignette {
+      position: absolute;
+      inset: 0;
+      box-shadow: inset 0 0 120px rgba(2, 5, 10, 0.72);
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    /* Kaligrafi Vertikal Jepang di Kiri Atas */
+    .jp-watermark {
+      position: absolute;
+      top: 22px;
+      left: 22px;
+      display: flex;
+      align-items: flex-start;
+      gap: 11px;
+      pointer-events: none;
+      z-index: 5;
+    }
+
+    .jp-vertical {
+      writing-mode: vertical-rl;
+      font-family: var(--font-display);
+      font-size: 1.48rem;
+      letter-spacing: 0.34em;
+      color: rgba(236, 230, 219, 0.82);
+      text-shadow: 0 2px 18px rgba(0, 0, 0, 0.85), 0 0 22px rgba(244, 167, 185, 0.28);
+    }
+
+    .jp-seal {
+      width: 24px;
+      height: 24px;
+      border: 1.5px solid var(--koi-red);
+      background: rgba(12, 16, 24, 0.5);
+      color: var(--koi-red);
+      font-family: var(--font-display);
+      font-size: 0.75rem;
+      display: grid;
+      place-items: center;
+      border-radius: 3px;
+      margin-top: 4px;
+      box-shadow: 0 0 10px rgba(230, 72, 51, 0.25);
+    }
+
+    /* ==================== WIDGET SENSOR KAMERA MELAYANG (TANPA APAPUN DI BAWAHNYA) ==================== */
+    .camera-widget {
+      position: fixed;
+      top: 18px;
+      right: 18px;
+      width: 220px;
+      aspect-ratio: 4 / 3;
+      border-radius: 12px;
+      overflow: hidden;
+      background: rgba(8, 12, 20, 0.78);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border-subtle);
+      box-shadow: 0 10px 34px rgba(0, 0, 0, 0.58), 0 0 20px rgba(244, 167, 185, 0.12);
+      z-index: 10;
+      transition: border-color 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .camera-widget.active-two-hand {
+      border-color: rgba(212, 175, 55, 0.72);
+      box-shadow: 0 10px 34px rgba(0, 0, 0, 0.6), 0 0 22px rgba(212, 175, 55, 0.28);
+    }
+
+    .camera-widget video,
+    .camera-widget canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+    }
+
+    .camera-widget video {
+      filter: saturate(0.82) contrast(1.06) brightness(0.9);
+    }
+
+    /* Siku Dekoratif Sakura */
+    .corner {
+      position: absolute;
+      width: 13px;
+      height: 13px;
+      border-color: var(--sakura-pink);
+      border-style: solid;
+      z-index: 4;
+      pointer-events: none;
+      opacity: 0.78;
+    }
+    .corner.tl { top: 7px; left: 7px; border-width: 1.5px 0 0 1.5px; border-top-left-radius: 3px; }
+    .corner.tr { top: 7px; right: 7px; border-width: 1.5px 1.5px 0 0; border-top-right-radius: 3px; }
+    .corner.bl { bottom: 7px; left: 7px; border-width: 0 0 1.5px 1.5px; border-bottom-left-radius: 3px; }
+    .corner.br { bottom: 7px; right: 7px; border-width: 0 1.5px 1.5px 0; border-bottom-right-radius: 3px; }
+
+    /* Overlay Aktifkan Kamera di DALAM kotak kamera */
+    .camera-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px;
+      text-align: center;
+      background: radial-gradient(circle at center, rgba(244, 167, 185, 0.1), rgba(6, 10, 17, 0.88));
+      z-index: 5;
+      transition: opacity 0.25s ease;
+    }
+
+    .camera-overlay.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .btn-activate-cam {
+      font-family: var(--font-ui);
+      font-size: 0.74rem;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      padding: 8px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(244, 167, 185, 0.55);
+      background: rgba(244, 167, 185, 0.16);
+      backdrop-filter: blur(8px);
+      color: var(--text-main);
+      cursor: pointer;
+      transition: all 0.2s ease;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+    }
+
+    .btn-activate-cam:hover {
+      background: rgba(244, 167, 185, 0.3);
+      border-color: var(--sakura-pink);
+      box-shadow: 0 0 18px var(--sakura-glow);
+      transform: translateY(-1px);
+    }
+
+    .cam-error-inline {
+      display: none;
+      font-size: 0.62rem;
+      line-height: 1.35;
+      color: #ffb4a2;
+      background: rgba(230, 72, 51, 0.22);
+      border: 1px solid rgba(230, 72, 51, 0.45);
+      border-radius: 6px;
+      padding: 5px 7px;
+      max-width: 100%;
+    }
+
+    .cam-error-inline.show {
+      display: block;
+    }
+
+    /* Tombol tutup/stop kecil di sudut kanan atas DALAM kotak kamera saat aktif */
+    .btn-stop-cam {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: 1px solid rgba(244, 167, 185, 0.4);
+      background: rgba(8, 12, 20, 0.68);
+      backdrop-filter: blur(6px);
+      color: var(--text-main);
+      font-size: 0.72rem;
+      line-height: 1;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      z-index: 6;
+      transition: background 0.2s, border-color 0.2s;
+    }
+
+    .btn-stop-cam.visible {
+      display: flex;
+    }
+
+    .btn-stop-cam:hover {
+      background: rgba(230, 72, 51, 0.55);
+      border-color: var(--koi-red);
+    }
+
+    /* Responsif Mobile */
+    @media (max-width: 768px) {
+      .camera-widget {
+        top: 12px;
+        right: 12px;
+        width: 145px;
+        border-radius: 10px;
+      }
+      .btn-activate-cam {
+        font-size: 0.64rem;
+        padding: 6px 10px;
+      }
+      .jp-watermark {
+        top: 14px;
+        left: 14px;
+      }
+      .jp-vertical {
+        font-size: 1.15rem;
+      }
+      .jp-seal {
+        width: 20px;
+        height: 20px;
+        font-size: 0.66rem;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- ==================== DUNIA 3D KOLAM KOI FULL-SCREEN ==================== -->
+  <main class="pond-stage" id="pondStage">
+    <canvas id="pondCanvas3d"></canvas>
+    <div class="pond-vignette"></div>
+
+    <!-- Kaligrafi Vertikal Jepang -->
+    <div class="jp-watermark">
+      <div class="jp-vertical">夜桜・錦鯉</div>
+      <div class="jp-seal">桜</div>
+    </div>
+
+    <!-- ==================== SENSOR KAMERA MELAYANG (TANPA UI LAIN DI BAWAHNYA) ==================== -->
+    <div class="camera-widget" id="cameraWidget">
+      <video id="webcam" autoplay playsinline muted></video>
+      <canvas id="handCanvas"></canvas>
+
+      <div class="corner tl"></div>
+      <div class="corner tr"></div>
+      <div class="corner bl"></div>
+      <div class="corner br"></div>
+
+      <button class="btn-stop-cam" id="stopCameraBtn" title="Matikan Kamera" aria-label="Matikan Kamera">✕</button>
+
+      <div class="camera-overlay" id="cameraOverlay">
+        <button class="btn-activate-cam" id="startCameraBtn">Aktifkan Kamera</button>
+        <div class="cam-error-inline" id="camErrorInline"></div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    /* =====================================================================
+       0. INISIALISASI THREE.JS RENDERER, SCENE & KAMERA ORBIT 360° + UNDERWATER
+       ===================================================================== */
+    const pondStage = document.getElementById("pondStage");
+    const pondCanvas = document.getElementById("pondCanvas3d");
+    const camErrorInline = document.getElementById("camErrorInline");
+
+    function showCamError(msg) {
+      camErrorInline.textContent = msg;
+      camErrorInline.classList.add("show");
+    }
+
+    if (typeof THREE === "undefined") {
+      showCamError("Three.js gagal dimuat. Periksa koneksi internet.");
+      throw new Error("THREE not loaded");
+    }
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas: pondCanvas,
+      antialias: true,
+      alpha: false,
+      powerPreference: "high-performance"
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const ABOVE_BG = new THREE.Color(0x060a11);
+    const UNDER_BG = new THREE.Color(0x051d2b);
+    const currentBgColor = ABOVE_BG.clone();
+
+    const scene = new THREE.Scene();
+    scene.background = currentBgColor;
+    scene.fog = new THREE.FogExp2(0x060a11, 0.022);
+
+    const camera = new THREE.PerspectiveCamera(46, 1, 0.1, 160);
+
+    // Pusat orbit di dalam kolam agar saat menyelam ikan tepat berada di depan/atas kamera
+    const ORBIT_TARGET = new THREE.Vector3(0, -0.9, 0);
+
+    // State Kamera Spherical 360° & Underwater
+    const orbit = {
+      azimuth: 0.18,
+      targetAzimuth: 0.18,
+      polar: 0.96,         // 0.18 (atas) -> PI/2 (samping air) -> 2.75 (dari bawah kolam melihat ke atas)
+      targetPolar: 0.96,
+      radius: 17.5,
+      targetRadius: 17.5
+    };
+
+    function clampOrbit() {
+      orbit.targetPolar = Math.max(0.18, Math.min(2.75, orbit.targetPolar));
+      orbit.targetRadius = Math.max(4.0, Math.min(27.0, orbit.targetRadius));
+    }
+
+    let underwaterBlend = 0; // 0 = di atas air, 1 = di bawah air
+
+    function updateOrbitCamera() {
+      orbit.azimuth += (orbit.targetAzimuth - orbit.azimuth) * 0.1;
+      orbit.polar += (orbit.targetPolar - orbit.polar) * 0.1;
+      orbit.radius += (orbit.targetRadius - orbit.radius) * 0.1;
+
+      const sinP = Math.sin(orbit.polar);
+      const cosP = Math.cos(orbit.polar);
+      const x = ORBIT_TARGET.x + orbit.radius * sinP * Math.sin(orbit.azimuth);
+      const y = ORBIT_TARGET.y + orbit.radius * cosP;
+      const z = ORBIT_TARGET.z + orbit.radius * sinP * Math.cos(orbit.azimuth);
+
+      camera.position.set(x, y, z);
+      camera.lookAt(ORBIT_TARGET);
+
+      // Transisi halus atmosfer bawah air saat camera.position.y < 0
+      const targetUnder = y < 0.0 ? Math.min(1, -y * 0.85 + 0.15) : 0;
+      underwaterBlend += (targetUnder - underwaterBlend) * 0.12;
+
+      currentBgColor.copy(ABOVE_BG).lerp(UNDER_BG, underwaterBlend);
+      scene.background = currentBgColor;
+      scene.fog.color.copy(currentBgColor);
+      scene.fog.density = 0.021 + underwaterBlend * 0.022;
+    }
+
+    function resizeRenderer() {
+      const w = Math.max(window.innerWidth, 1);
+      const h = Math.max(window.innerHeight, 1);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h, false);
+    }
+
+    window.addEventListener("resize", resizeRenderer);
+    resizeRenderer();
+    updateOrbitCamera();
+
+    /* =====================================================================
+       1. PENCAHAYAAN YOZAKURA (BULAN, LAMPION HANGAT & CAUSTIC BAWAH AIR)
+       ===================================================================== */
+    const hemiLight = new THREE.HemisphereLight(0x7ca2cf, 0x152530, 0.78);
+    scene.add(hemiLight);
+
+    const moonLight = new THREE.DirectionalLight(0xaad0ff, 1.25);
+    moonLight.position.set(12, 22, -10);
+    moonLight.castShadow = true;
+    moonLight.shadow.mapSize.width = 1024;
+    moonLight.shadow.mapSize.height = 1024;
+    moonLight.shadow.camera.near = 2;
+    moonLight.shadow.camera.far = 52;
+    moonLight.shadow.camera.left = -16;
+    moonLight.shadow.camera.right = 16;
+    moonLight.shadow.camera.top = 16;
+    moonLight.shadow.camera.bottom = -16;
+    moonLight.shadow.bias = -0.0005;
+    scene.add(moonLight);
+
+    const sakuraFill = new THREE.DirectionalLight(0xf4a7b9, 0.45);
+    sakuraFill.position.set(-10, 12, 14);
+    scene.add(sakuraFill);
+
+    // Cahaya pantulan bawah air ke perut ikan koi saat dilihat dari bawah
+    const underwaterBounceLight = new THREE.DirectionalLight(0x4cb8d4, 0.65);
+    underwaterBounceLight.position.set(0, -10, 2);
+    scene.add(underwaterBounceLight);
+
+    const LANTERN_POS = new THREE.Vector3(7.4, 1.35, -3.4);
+    const lanternLight = new THREE.PointLight(0xffb454, 3.2, 24, 1.6);
+    lanternLight.position.copy(LANTERN_POS);
+    scene.add(lanternLight);
+
+    const WATERFALL_IMPACT = new THREE.Vector3(-4.2, 0.0, -5.8);
+    const waterfallGlow = new THREE.PointLight(0x88c8ef, 1.4, 16, 1.6);
+    waterfallGlow.position.set(-4.5, 3.6, -7.8);
+    scene.add(waterfallGlow);
+
+    /* =====================================================================
+       2. GEOMETRI KOLAM ORGANIK BESAR & DALAM (RADIUS ~9, KEDALAMAN -3.6)
+       ===================================================================== */
+    function getPondRadiusRaw(angle) {
+      return (
+        8.9 +
+        0.95 * Math.cos(angle * 2.0 - 0.45) +
+        0.58 * Math.sin(angle * 3.0 + 0.75) +
+        0.32 * Math.cos(angle * 5.0 - 0.3)
+      );
+    }
+
+    function getPondBoundary(angle, scale = 1.0) {
+      const r = getPondRadiusRaw(angle) * scale;
+      return {
+        x: r * Math.cos(angle),
+        z: r * 0.84 * Math.sin(angle)
+      };
+    }
+
+    function getPondNormalizedDist(x, z) {
+      const angle = Math.atan2(z / 0.84, x);
+      const r = Math.hypot(x, z / 0.84);
+      return {
+        nd: r / getPondRadiusRaw(angle),
+        angle
+      };
+    }
+
+    function smoothstep(edge0, edge1, x) {
+      const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+      return t * t * (3 - 2 * t);
+    }
+
+    function pseudoNoise(x, z) {
+      return (
+        Math.sin(x * 0.48 + z * 0.34) * 0.45 +
+        Math.cos(x * 0.29 - z * 0.56) * 0.35 +
+        Math.sin(x * 1.15 + z * 0.88) * 0.2
+      );
+    }
+
+    function getTerrainHeight(x, z) {
+      const { nd } = getPondNormalizedDist(x, z);
+      const n = pseudoNoise(x, z);
+
+      let h;
+      if (nd < 0.74) {
+        // Dasar kolam dalam (-3.6 di tengah, naik halus ke -2.7)
+        h = -3.6 + 0.9 * Math.pow(nd / 0.74, 2.0) + n * 0.1;
+      } else if (nd < 1.06) {
+        const t = smoothstep(0.74, 1.06, nd);
+        h = -2.7 * (1 - t) + 0.28 * t + n * 0.12 * t;
+      } else {
+        const t = smoothstep(1.06, 2.2, nd);
+        h = 0.28 + 1.15 * t + n * 0.22;
+      }
+
+      // Bukit tebing di belakang-kiri untuk fondasi air terjun tinggi
+      const dCliff = Math.hypot(x + 5.6, z + 10.6);
+      if (dCliff < 7.5) {
+        const mound = (1 - smoothstep(1.2, 7.5, dCliff)) * 4.2;
+        h += mound;
+      }
+
+      return h;
+    }
+
+    /* =====================================================================
+       3. TEKSTUR PROSEDURAL (BATU DASAR, LUMUT, SISIK KOI, SIRIP, BUNGA SAKURA)
+       ===================================================================== */
+    function createPebbleTexture() {
+      const c = document.createElement("canvas");
+      c.width = 512;
+      c.height = 512;
+      const g = c.getContext("2d");
+
+      g.fillStyle = "#121f27";
+      g.fillRect(0, 0, 512, 512);
+
+      const palette = ["#23323a", "#2b3b42", "#1c282f", "#38464a", "#353330", "#253037", "#414b4a", "#19242a"];
+      for (let i = 0; i < 640; i++) {
+        const x = Math.random() * 512;
+        const y = Math.random() * 512;
+        const rx = 8 + Math.random() * 19;
+        const ry = 6 + Math.random() * 14;
+        const rot = Math.random() * Math.PI;
+        const col = palette[Math.floor(Math.random() * palette.length)];
+
+        for (const ox of [-512, 0, 512]) {
+          for (const oy of [-512, 0, 512]) {
+            if (x + ox + rx < 0 || x + ox - rx > 512 || y + oy + ry < 0 || y + oy - ry > 512) continue;
+            g.save();
+            g.translate(x + ox, y + oy);
+            g.rotate(rot);
+            g.fillStyle = "rgba(4, 9, 13, 0.55)";
+            g.beginPath();
+            g.ellipse(2, 3, rx, ry, 0, 0, Math.PI * 2);
+            g.fill();
+
+            const grad = g.createRadialGradient(-rx * 0.25, -ry * 0.25, rx * 0.1, 0, 0, rx);
+            grad.addColorStop(0, col);
+            grad.addColorStop(1, "#0f171d");
+            g.fillStyle = grad;
+            g.beginPath();
+            g.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+            g.fill();
+            g.restore();
+          }
+        }
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(4.5, 4.5);
+      tex.encoding = THREE.sRGBEncoding;
+      return tex;
+    }
+
+    function createRockTexture(mossy = true) {
+      const c = document.createElement("canvas");
+      c.width = 256;
+      c.height = 256;
+      const g = c.getContext("2d");
+
+      g.fillStyle = "#252b31";
+      g.fillRect(0, 0, 256, 256);
+
+      for (let i = 0; i < 460; i++) {
+        const x = Math.random() * 256;
+        const y = Math.random() * 256;
+        const r = 4 + Math.random() * 18;
+        const lum = 24 + Math.floor(Math.random() * 34);
+        g.fillStyle = `rgba(${lum}, ${lum + 3}, ${lum + 7}, 0.24)`;
+        g.beginPath();
+        g.arc(x, y, r, 0, Math.PI * 2);
+        g.fill();
+      }
+
+      g.strokeStyle = "rgba(8, 12, 16, 0.42)";
+      for (let i = 0; i < 22; i++) {
+        g.lineWidth = 0.8 + Math.random() * 1.4;
+        g.beginPath();
+        let x = Math.random() * 256;
+        let y = Math.random() * 256;
+        g.moveTo(x, y);
+        for (let s = 0; s < 4; s++) {
+          x += (Math.random() - 0.5) * 44;
+          y += (Math.random() - 0.5) * 32;
+          g.lineTo(x, y);
+        }
+        g.stroke();
+      }
+
+      if (mossy) {
+        for (let i = 0; i < 72; i++) {
+          const x = Math.random() * 256;
+          const y = Math.random() * 145;
+          const r = 6 + Math.random() * 19;
+          g.fillStyle = `rgba(${30 + Math.floor(Math.random() * 22)}, ${66 + Math.floor(Math.random() * 28)}, ${38 + Math.floor(Math.random() * 16)}, 0.36)`;
+          g.beginPath();
+          g.arc(x, y, r, 0, Math.PI * 2);
+          g.fill();
+        }
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.encoding = THREE.sRGBEncoding;
+      return tex;
+    }
+
+    function createBarkTexture() {
+      const c = document.createElement("canvas");
+      c.width = 256;
+      c.height = 256;
+      const g = c.getContext("2d");
+      g.fillStyle = "#201718";
+      g.fillRect(0, 0, 256, 256);
+
+      for (let i = 0; i < 180; i++) {
+        const x = Math.random() * 256;
+        const y = Math.random() * 256;
+        const w = 1.5 + Math.random() * 3.5;
+        const h = 18 + Math.random() * 55;
+        g.fillStyle = Math.random() > 0.5 ? "rgba(48, 34, 36, 0.35)" : "rgba(10, 7, 8, 0.45)";
+        g.fillRect(x, y, w, h);
+      }
+      // Garis lentisel khas kulit pohon sakura
+      g.fillStyle = "rgba(120, 88, 92, 0.22)";
+      for (let i = 0; i < 70; i++) {
+        g.fillRect(Math.random() * 256, Math.random() * 256, 10 + Math.random() * 18, 1.5);
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.encoding = THREE.sRGBEncoding;
+      return tex;
+    }
+
+    function createSakuraClusterTexture() {
+      const c = document.createElement("canvas");
+      c.width = 256;
+      c.height = 256;
+      const g = c.getContext("2d");
+      g.clearRect(0, 0, 256, 256);
+
+      // Gambar beberapa kuntum bunga sakura 5 kelopak dalam satu cluster
+      const drawBlossom = (cx, cy, size, rot, pinkHex) => {
+        g.save();
+        g.translate(cx, cy);
+        g.rotate(rot);
+        for (let p = 0; p < 5; p++) {
+          g.save();
+          g.rotate((p / 5) * Math.PI * 2);
+          const grad = g.createRadialGradient(0, -size * 0.45, size * 0.08, 0, -size * 0.55, size * 0.6);
+          grad.addColorStop(0, "#fff5f8");
+          grad.addColorStop(0.55, pinkHex);
+          grad.addColorStop(1, "rgba(232, 130, 160, 0.72)");
+          g.fillStyle = grad;
+          g.beginPath();
+          g.moveTo(0, 0);
+          g.bezierCurveTo(-size * 0.38, -size * 0.25, -size * 0.36, -size * 0.85, -size * 0.07, -size * 0.95);
+          g.lineTo(0, -size * 0.78);
+          g.lineTo(size * 0.07, -size * 0.95);
+          g.bezierCurveTo(size * 0.36, -size * 0.85, size * 0.38, -size * 0.25, 0, 0);
+          g.fill();
+          g.restore();
+        }
+        g.fillStyle = "#e87898";
+        g.beginPath();
+        g.arc(0, 0, size * 0.14, 0, Math.PI * 2);
+        g.fill();
+        g.restore();
+      };
+
+      const pinks = ["#f9c6d4", "#f4a7b9", "#ffdbe6", "#ee92ad"];
+      for (let i = 0; i < 16; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const r = Math.random() * 74;
+        const cx = 128 + Math.cos(a) * r;
+        const cy = 128 + Math.sin(a) * r;
+        drawBlossom(cx, cy, 24 + Math.random() * 18, Math.random() * Math.PI * 2, pinks[i % pinks.length]);
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.encoding = THREE.sRGBEncoding;
+      return tex;
+    }
+
+    function createSoftSpriteTexture(rgbaCenter, rgbaEdge) {
+      const c = document.createElement("canvas");
+      c.width = 128;
+      c.height = 128;
+      const g = c.getContext("2d");
+      const grad = g.createRadialGradient(64, 64, 2, 64, 64, 62);
+      grad.addColorStop(0, rgbaCenter);
+      grad.addColorStop(0.55, rgbaEdge);
+      grad.addColorStop(1, "rgba(0,0,0,0)");
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 128, 128);
+      return new THREE.CanvasTexture(c);
+    }
+
+    function createKoiSkinTexture(preset) {
+      const c = document.createElement("canvas");
+      c.width = 512;
+      c.height = 256;
+      const g = c.getContext("2d");
+
+      g.fillStyle = preset.base;
+      g.fillRect(0, 0, 512, 256);
+
+      const bodyGrad = g.createLinearGradient(0, 0, 0, 256);
+      bodyGrad.addColorStop(0, preset.belly || "#ede7dc");
+      bodyGrad.addColorStop(0.22, preset.base);
+      bodyGrad.addColorStop(0.5, preset.base);
+      bodyGrad.addColorStop(0.78, preset.base);
+      bodyGrad.addColorStop(1, preset.belly || "#ede7dc");
+      g.fillStyle = bodyGrad;
+      g.fillRect(0, 0, 512, 256);
+
+      const drawOrganicBlob = (cx, cy, rx, ry, color, blur) => {
+        g.save();
+        g.fillStyle = color;
+        if ("filter" in g) g.filter = `blur(${blur}px)`;
+        g.beginPath();
+        const steps = 18;
+        for (let i = 0; i <= steps; i++) {
+          const a = (i / steps) * Math.PI * 2;
+          const jitter = 0.86 + Math.sin(a * 3 + cx * 0.05) * 0.14 + Math.cos(a * 5 + cy * 0.1) * 0.08;
+          const px = cx + Math.cos(a) * rx * jitter;
+          const py = cy + Math.sin(a) * ry * jitter;
+          if (i === 0) g.moveTo(px, py);
+          else g.lineTo(px, py);
+        }
+        g.closePath();
+        g.fill();
+        g.restore();
+      };
+
+      if (preset.hiSpots) {
+        for (const s of preset.hiSpots) {
+          drawOrganicBlob(s.u * 512, s.v * 256, s.ru * 512, s.rv * 256, s.color || preset.hi, 2.2);
+        }
+      }
+      if (preset.sumiSpots) {
+        for (const s of preset.sumiSpots) {
+          drawOrganicBlob(s.u * 512, s.v * 256, s.ru * 512, s.rv * 256, preset.sumi || "#191c22", 2);
+        }
+      }
+
+      // Garis insang halus
+      g.save();
+      g.strokeStyle = "rgba(40, 32, 30, 0.22)";
+      g.lineWidth = 4;
+      g.beginPath();
+      g.arc(98, 128 - 44, 24, -0.7, 0.8);
+      g.stroke();
+      g.beginPath();
+      g.arc(98, 128 + 44, 24, -0.8, 0.7);
+      g.stroke();
+      g.restore();
+
+      // Pola sisik
+      g.save();
+      g.strokeStyle = "rgba(255, 255, 255, 0.15)";
+      g.lineWidth = 0.85;
+      const dx = 11;
+      const dy = 11;
+      for (let row = 0; row < Math.ceil(256 / dy) + 1; row++) {
+        for (let col = 9; col < Math.ceil(512 / dx); col++) {
+          const sx = col * dx + (row % 2) * (dx * 0.5);
+          const sy = row * dy;
+          g.beginPath();
+          g.arc(sx, sy, 6.2, -0.85, 0.85);
+          g.stroke();
+        }
+      }
+      g.restore();
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.encoding = THREE.sRGBEncoding;
+      tex.anisotropy = 4;
+      return tex;
+    }
+
+    function createFinTexture(tint, edgeTint) {
+      const c = document.createElement("canvas");
+      c.width = 256;
+      c.height = 128;
+      const g = c.getContext("2d");
+
+      const grad = g.createLinearGradient(0, 0, 256, 0);
+      grad.addColorStop(0.0, `rgba(${tint}, 0.88)`);
+      grad.addColorStop(0.45, `rgba(${tint}, 0.58)`);
+      grad.addColorStop(0.85, `rgba(${edgeTint}, 0.28)`);
+      grad.addColorStop(1.0, `rgba(${edgeTint}, 0.04)`);
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 256, 128);
+
+      g.strokeStyle = `rgba(${tint}, 0.55)`;
+      for (let i = 0; i < 18; i++) {
+        const yEnd = (i / 17) * 128;
+        g.lineWidth = 1.2;
+        g.beginPath();
+        g.moveTo(0, 64 + (yEnd - 64) * 0.28);
+        g.quadraticCurveTo(110, 64 + (yEnd - 64) * 0.68, 252, yEnd);
+        g.stroke();
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.encoding = THREE.sRGBEncoding;
+      return tex;
+    }
+
+    const pebbleTex = createPebbleTexture();
+    const mossyRockTex = createRockTexture(true);
+    const wetRockTex = createRockTexture(false);
+    const barkTex = createBarkTexture();
+    const sakuraClusterTex = createSakuraClusterTexture();
+    const shadowBlobTex = createSoftSpriteTexture("rgba(2, 6, 10, 0.72)", "rgba(2, 6, 10, 0.22)");
+    const mistTex = createSoftSpriteTexture("rgba(220, 240, 255, 0.45)", "rgba(180, 220, 245, 0.14)");
+    const foamTex = createSoftSpriteTexture("rgba(235, 248, 255, 0.62)", "rgba(165, 212, 238, 0.18)");
+    const bubbleTex = createSoftSpriteTexture("rgba(220, 245, 255, 0.85)", "rgba(140, 210, 240, 0.25)");
+
+    /* =====================================================================
+       4. TERRAIN KOLAM + CAUSTIC SHADER (TRANSPARAN DARI BAWAH AGAR TIDAK MENGHALANGI)
+       ===================================================================== */
+    const terrainGeo = new THREE.PlaneGeometry(54, 48, 120, 104);
+    terrainGeo.rotateX(-Math.PI / 2);
+
+    const tPos = terrainGeo.attributes.position;
+    for (let i = 0; i < tPos.count; i++) {
+      const vx = tPos.getX(i);
+      const vz = tPos.getZ(i);
+      tPos.setY(i, getTerrainHeight(vx, vz));
+    }
+    terrainGeo.computeVertexNormals();
+
+    const terrainUniforms = {
+      uTime: { value: 0 },
+      uPebbleTex: { value: pebbleTex },
+      uLanternPos: { value: LANTERN_POS },
+      uMoonDir: { value: new THREE.Vector3(12, 22, -10).normalize() },
+      uFogColor: { value: currentBgColor },
+      uFogDensity: { value: 0.022 }
+    };
+
+    const terrainMat = new THREE.ShaderMaterial({
+      uniforms: terrainUniforms,
+      side: THREE.FrontSide, // FrontSide menghadap ke atas sehingga pandangan dari bawah dasar kolam 100% bebas hambatan!
+      vertexShader: `
+        varying vec3 vWorldPos;
+        varying vec3 vNormal;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          vNormal = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        #ifdef GL_FRAGMENT_PRECISION_HIGH
+        precision highp float;
+        #else
+        precision mediump float;
+        #endif
+
+        uniform float uTime;
+        uniform sampler2D uPebbleTex;
+        uniform vec3 uLanternPos;
+        uniform vec3 uMoonDir;
+        uniform vec3 uFogColor;
+        uniform float uFogDensity;
+
+        varying vec3 vWorldPos;
+        varying vec3 vNormal;
+
+        float causticLayer(vec2 p, float t) {
+          float a = sin(p.x * 2.8 + t * 1.15 + cos(p.y * 2.2 - t * 0.8));
+          float b = cos(p.y * 3.1 - t * 0.95 + sin(p.x * 2.5 + t * 0.7));
+          float v = abs(a + b) * 0.5;
+          return pow(max(1.0 - v, 0.0), 4.0);
+        }
+
+        void main() {
+          // Pastikan dasar kolam tidak pernah menghalangi kamera saat menyelam di bawah dasar kolam
+          if (cameraPosition.y < vWorldPos.y - 0.08) discard;
+
+          float h = vWorldPos.y;
+          vec2 tileUv = vWorldPos.xz * 0.2;
+          vec3 pebbles = texture2D(uPebbleTex, tileUv).rgb;
+
+          float mossNoise = 0.5 + 0.5 * sin(vWorldPos.x * 1.4 + cos(vWorldPos.z * 1.8)) * cos(vWorldPos.z * 1.2 - vWorldPos.x * 0.8);
+          vec3 soilCol = mix(vec3(0.048, 0.068, 0.064), vec3(0.075, 0.145, 0.088), mossNoise);
+          vec3 wetEdgeCol = vec3(0.055, 0.078, 0.095);
+
+          float underMask = 1.0 - smoothstep(-0.22, 0.1, h);
+          float bankMask = smoothstep(-0.1, 0.4, h);
+
+          vec3 bedCol = pebbles * vec3(0.95, 1.12, 1.22);
+          bedCol = mix(bedCol, vec3(0.03, 0.12, 0.17), clamp((-h - 1.2) * 0.22, 0.0, 0.45));
+
+          vec3 baseColor = mix(bedCol, wetEdgeCol, smoothstep(-0.22, 0.1, h));
+          baseColor = mix(baseColor, soilCol, bankMask);
+
+          vec3 N = normalize(vNormal);
+          float diffMoon = max(dot(N, uMoonDir), 0.0);
+          vec3 lighting = vec3(0.28, 0.35, 0.45) + vec3(0.58, 0.74, 0.94) * diffMoon;
+
+          vec3 toL = uLanternPos - vWorldPos;
+          float dL = length(toL);
+          float attL = 1.0 / (1.0 + 0.11 * dL + 0.025 * dL * dL);
+          float diffL = max(dot(N, normalize(toL)), 0.0);
+          lighting += vec3(1.18, 0.7, 0.26) * diffL * attL * 1.6;
+
+          float c1 = causticLayer(vWorldPos.xz * 0.85, uTime);
+          float c2 = causticLayer(vWorldPos.xz * 1.15 + vec2(3.1, -1.7), uTime * 1.12);
+          float caustics = (c1 + c2) * 0.5 * underMask;
+          vec3 causticColor = mix(vec3(0.42, 0.76, 0.92), vec3(0.96, 0.78, 0.5), clamp(attL * 1.8, 0.0, 0.65));
+
+          vec3 color = baseColor * lighting + causticColor * caustics * 0.45;
+
+          float distCam = length(cameraPosition - vWorldPos);
+          float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * distCam * distCam);
+          color = mix(color, uFogColor, clamp(fogFactor, 0.0, 1.0));
+
+          gl_FragColor = vec4(color, 1.0);
+        }
+      `
+    });
+
+    const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+    terrainMesh.receiveShadow = true;
+    scene.add(terrainMesh);
+
+    // Bebatuan dasar kolam & tanaman air bergoyang
+    const subStoneGeo = new THREE.DodecahedronGeometry(0.42, 1);
+    const subStoneMat = new THREE.MeshStandardMaterial({
+      map: wetRockTex,
+      color: 0x4c606a,
+      roughness: 0.35,
+      metalness: 0.05
+    });
+    for (let i = 0; i < 42; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const radScale = 0.2 + Math.random() * 0.72;
+      const bp = getPondBoundary(a, radScale);
+      const y = getTerrainHeight(bp.x, bp.z);
+      const stone = new THREE.Mesh(subStoneGeo, subStoneMat);
+      stone.position.set(bp.x, y + 0.06, bp.z);
+      stone.scale.set(0.8 + Math.random() * 1.4, 0.32 + Math.random() * 0.28, 0.7 + Math.random() * 1.2);
+      stone.rotation.set(Math.random() * 0.3, Math.random() * Math.PI, Math.random() * 0.3);
+      scene.add(stone);
+    }
+
+    const underwaterPlants = [];
+    const weedGeo = new THREE.PlaneGeometry(0.14, 1.15, 1, 5);
+    weedGeo.translate(0, 0.57, 0);
+    const weedMat = new THREE.MeshStandardMaterial({
+      color: 0x164a38,
+      emissive: 0x051b15,
+      roughness: 0.65,
+      side: THREE.DoubleSide
+    });
+    for (let i = 0; i < 26; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const bp = getPondBoundary(a, 0.42 + Math.random() * 0.42);
+      const y = getTerrainHeight(bp.x, bp.z);
+      const cluster = new THREE.Group();
+      cluster.position.set(bp.x, y, bp.z);
+      for (let b = 0; b < 4; b++) {
+        const blade = new THREE.Mesh(weedGeo, weedMat);
+        blade.rotation.y = Math.random() * Math.PI * 2;
+        blade.rotation.z = (Math.random() - 0.5) * 0.35;
+        blade.scale.set(0.8 + Math.random() * 0.5, 0.65 + Math.random() * 0.9, 1);
+        cluster.add(blade);
+      }
+      cluster.userData = { phase: Math.random() * Math.PI * 2 };
+      scene.add(cluster);
+      underwaterPlants.push(cluster);
+    }
+
+    /* =====================================================================
+       5. BEBATUAN PINGGIR KOLAM & AIR TERJUN TEBING BERTINGKAT TINGGI (YOZAKURA)
+       ===================================================================== */
+    function createSculptedBoulder(radius, detail, stretchY, mossy = true) {
+      const geo = new THREE.IcosahedronGeometry(radius, detail);
+      const pos = geo.attributes.position;
+      const seed = Math.random() * 100;
+      for (let i = 0; i < pos.count; i++) {
+        let vx = pos.getX(i);
+        let vy = pos.getY(i);
+        let vz = pos.getZ(i);
+        const n =
+          1 +
+          0.19 * Math.sin(vx * 1.9 + seed) * Math.cos(vz * 1.7 + seed) +
+          0.12 * Math.cos(vy * 2.8 - seed) +
+          0.08 * Math.sin((vx + vz) * 3.1);
+        vx *= n;
+        vy *= n * stretchY;
+        vz *= n;
+        if (vy < -radius * stretchY * 0.58) vy = -radius * stretchY * 0.58;
+        pos.setXYZ(i, vx, vy, vz);
+      }
+      geo.computeVertexNormals();
+
+      const mat = new THREE.MeshStandardMaterial({
+        map: mossy ? mossyRockTex : wetRockTex,
+        color: mossy ? 0x7b888d : 0x4d5b66,
+        roughness: mossy ? 0.78 : 0.22,
+        metalness: 0.08
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      return mesh;
+    }
+
+    // Bebatuan sekeliling pinggir kolam besar
+    const rimRockCount = 58;
+    for (let i = 0; i < rimRockCount; i++) {
+      const angle = (i / rimRockCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.06;
+      const deg = ((angle * 180) / Math.PI + 180) % 360 - 180;
+      // Beri bukaan lebar untuk area air terjun di belakang-kiri
+      if (deg > -148 && deg < -104) continue;
+
+      const pt = getPondBoundary(angle, 0.99 + Math.random() * 0.14);
+      const rSize = 0.62 + Math.random() * 0.85;
+      const stretchY = 0.48 + Math.random() * 0.45;
+      const boulder = createSculptedBoulder(rSize, 2, stretchY, Math.random() > 0.32);
+
+      const baseY = getTerrainHeight(pt.x, pt.z);
+      boulder.position.set(pt.x, baseY + rSize * stretchY * 0.14, pt.z);
+      boulder.rotation.set((Math.random() - 0.5) * 0.25, Math.random() * Math.PI * 2, (Math.random() - 0.5) * 0.25);
+      boulder.scale.set(0.85 + Math.random() * 0.65, 1, 0.78 + Math.random() * 0.58);
+      scene.add(boulder);
+    }
+
+    // ==================== AIR TERJUN TEBING BERTINGKAT TINGGI (~8.2 UNIT) ====================
+    const waterfallGroup = new THREE.Group();
+    scene.add(waterfallGroup);
+
+    // Tebing batu bertingkat (4-5 tier batu vulkanik & lumut gelap)
+    const cliffRocks = [
+      // Puncak tertinggi (Tier 5, y ~ 7.5 - 8.4)
+      { pos: [-7.2, 7.6, -11.8], r: 2.8, sy: 0.85, mossy: true },
+      { pos: [-3.8, 7.4, -12.1], r: 2.6, sy: 0.82, mossy: true },
+      { pos: [-5.5, 6.8, -11.4], r: 2.3, sy: 0.62, mossy: false },
+      // Tier 4 (y ~ 5.2 - 6.2)
+      { pos: [-8.2, 5.6, -10.5], r: 2.4, sy: 0.8, mossy: true },
+      { pos: [-2.6, 5.4, -10.7], r: 2.3, sy: 0.78, mossy: true },
+      { pos: [-5.4, 5.1, -10.2], r: 2.1, sy: 0.42, mossy: false },
+      // Tier 3 (y ~ 3.3 - 4.4)
+      { pos: [-8.5, 3.6, -9.1], r: 2.2, sy: 0.76, mossy: true },
+      { pos: [-2.0, 3.5, -9.2], r: 2.1, sy: 0.74, mossy: true },
+      { pos: [-5.1, 3.2, -8.8], r: 2.2, sy: 0.36, mossy: false },
+      // Tier 2 (y ~ 1.6 - 2.4)
+      { pos: [-8.0, 1.8, -7.7], r: 1.9, sy: 0.68, mossy: true },
+      { pos: [-1.7, 1.7, -7.6], r: 1.8, sy: 0.66, mossy: true },
+      { pos: [-4.6, 1.5, -7.4], r: 2.1, sy: 0.32, mossy: false },
+      // Tier 1 / Bibir kolam (y ~ 0.1 - 0.8)
+      { pos: [-6.9, 0.6, -6.4], r: 1.45, sy: 0.58, mossy: false },
+      { pos: [-2.1, 0.55, -6.2], r: 1.4, sy: 0.55, mossy: false }
+    ];
+
+    cliffRocks.forEach((cr) => {
+      const b = createSculptedBoulder(cr.r, 2, cr.sy, cr.mossy);
+      b.position.set(cr.pos[0], cr.pos[1], cr.pos[2]);
+      b.rotation.y = Math.random() * Math.PI * 2;
+      waterfallGroup.add(b);
+    });
+
+    // Shader Air Terjun Deras dengan Busa Putih & Kilau Bulan
+    const waterfallUniforms = {
+      uTime: { value: 0 },
+      uMoonDir: { value: new THREE.Vector3(12, 22, -10).normalize() }
+    };
+
+    const waterfallMat = new THREE.ShaderMaterial({
+      uniforms: waterfallUniforms,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      vertexShader: `
+        varying vec2 vUv;
+        varying vec3 vWorldPos;
+        varying vec3 vNormal;
+        void main() {
+          vUv = uv;
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          vNormal = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        #ifdef GL_FRAGMENT_PRECISION_HIGH
+        precision highp float;
+        #else
+        precision mediump float;
+        #endif
+
+        uniform float uTime;
+        uniform vec3 uMoonDir;
+
+        varying vec2 vUv;
+        varying vec3 vWorldPos;
+        varying vec3 vNormal;
+
+        float wfNoise(vec2 p) {
+          return 0.5 + 0.5 * sin(p.x * 11.0 + sin(p.y * 6.0)) * cos(p.y * 9.5 - cos(p.x * 7.5));
+        }
+
+        void main() {
+          float f1 = wfNoise(vec2(vUv.x * 3.5, vUv.y * 5.2 - uTime * 3.4));
+          float f2 = wfNoise(vec2(vUv.x * 7.2 + 1.4, vUv.y * 9.0 - uTime * 4.8));
+          float streak = f1 * 0.55 + f2 * 0.45;
+
+          // Busa putih di bibir setiap jatuhan (atas & bawah)
+          float topLip = exp(-pow(vUv.y * 7.0, 2.0));
+          float botSplash = exp(-pow((1.0 - vUv.y) * 6.0, 2.0));
+          float edgeFoam = smoothstep(0.32, 0.5, abs(vUv.x - 0.5)) * 0.5;
+
+          float foam = clamp(pow(streak, 1.8) * 0.78 + topLip * 0.65 + botSplash * 0.85 + edgeFoam * f1, 0.0, 0.96);
+
+          vec3 N = normalize(vNormal + vec3((f1 - 0.5) * 0.35, 0.0, (f2 - 0.5) * 0.35));
+          vec3 V = normalize(cameraPosition - vWorldPos);
+          vec3 H = normalize(uMoonDir + V);
+          float spec = pow(max(dot(N, H), 0.0), 36.0) * 1.1;
+
+          vec3 waterCol = mix(vec3(0.08, 0.24, 0.35), vec3(0.32, 0.62, 0.76), streak);
+          vec3 foamCol = vec3(0.86, 0.95, 1.0);
+          vec3 color = mix(waterCol, foamCol, foam) + vec3(0.85, 0.94, 1.0) * spec;
+
+          float sideFade = 1.0 - smoothstep(0.37, 0.5, abs(vUv.x - 0.5));
+          float alpha = (0.45 + foam * 0.5) * sideFade;
+
+          gl_FragColor = vec4(color, alpha);
+        }
+      `
+    });
+
+    function createWaterfallRibbon(points, widthTop, widthBot) {
+      const curve = new THREE.CatmullRomCurve3(points);
+      const segs = 36;
+      const positions = [];
+      const uvs = [];
+      const indices = [];
+      const up = new THREE.Vector3(0, 1, 0);
+
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        const p = curve.getPoint(t);
+        const tangent = curve.getTangent(t).normalize();
+        let side = new THREE.Vector3().crossVectors(tangent, up);
+        if (side.lengthSq() < 0.01) side.set(1, 0, 0);
+        side.normalize();
+
+        const hw = (widthTop * (1 - t) + widthBot * t) * 0.5;
+        const left = p.clone().addScaledVector(side, -hw);
+        const mid = p.clone().add(new THREE.Vector3(0, 0.06, 0.08));
+        const right = p.clone().addScaledVector(side, hw);
+
+        positions.push(left.x, left.y, left.z, mid.x, mid.y, mid.z, right.x, right.y, right.z);
+        uvs.push(0, t, 0.5, t, 1, t);
+
+        if (i < segs) {
+          const r0 = i * 3;
+          const r1 = (i + 1) * 3;
+          indices.push(r0, r1, r0 + 1, r1, r1 + 1, r0 + 1, r0 + 1, r1 + 1, r0 + 2, r1 + 1, r1 + 2, r0 + 2);
+        }
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+
+      const mesh = new THREE.Mesh(geo, waterfallMat);
+      mesh.renderOrder = 3;
+      waterfallGroup.add(mesh);
+      return curve;
+    }
+
+    // Aliran utama & cabang air terjun bertingkat dari puncak tinggi ke kolam
+    const mainWaterfallCurve = createWaterfallRibbon([
+      new THREE.Vector3(-5.5, 7.6, -11.3),
+      new THREE.Vector3(-5.4, 5.5, -10.1),
+      new THREE.Vector3(-5.2, 4.9, -9.5),
+      new THREE.Vector3(-5.0, 3.5, -8.5),
+      new THREE.Vector3(-4.8, 2.9, -7.8),
+      new THREE.Vector3(-4.5, 1.6, -6.9),
+      new THREE.Vector3(-4.2, 0.0, -5.8)
+    ], 1.75, 3.0);
+
+    createWaterfallRibbon([
+      new THREE.Vector3(-6.3, 6.2, -10.6),
+      new THREE.Vector3(-6.4, 4.1, -9.2),
+      new THREE.Vector3(-6.0, 2.2, -7.7),
+      new THREE.Vector3(-5.4, 0.0, -6.2)
+    ], 0.85, 1.45);
+
+    createWaterfallRibbon([
+      new THREE.Vector3(-4.2, 5.8, -10.3),
+      new THREE.Vector3(-3.8, 3.7, -8.8),
+      new THREE.Vector3(-3.4, 1.8, -7.3),
+      new THREE.Vector3(-3.0, 0.0, -5.8)
+    ], 0.8, 1.5);
+
+    // Tanaman pakis 3D (fern fronds) & semak berbunga halus di tebing air terjun
+    function createFernCluster(x, y, z, scale = 1.0) {
+      const group = new THREE.Group();
+      group.position.set(x, y, z);
+      const frondMat = new THREE.MeshStandardMaterial({
+        color: 0x1b4d32,
+        roughness: 0.72,
+        side: THREE.DoubleSide
+      });
+
+      const frondCount = 7;
+      for (let i = 0; i < frondCount; i++) {
+        const angle = (i / frondCount) * Math.PI * 2 + Math.random() * 0.3;
+        const frondGroup = new THREE.Group();
+        frondGroup.rotation.y = angle;
+        frondGroup.rotation.x = 0.35 + Math.random() * 0.45;
+
+        const len = (1.1 + Math.random() * 0.65) * scale;
+        const geo = new THREE.PlaneGeometry(0.38 * scale, len, 2, 6);
+        geo.translate(0, len * 0.5, 0);
+        const pos = geo.attributes.position;
+        for (let k = 0; k < pos.count; k++) {
+          const vy = pos.getY(k);
+          const t = vy / len;
+          const taper = Math.sin(t * Math.PI);
+          pos.setX(k, pos.getX(k) * taper);
+          pos.setZ(k, -t * t * 0.45 * scale);
+        }
+        geo.computeVertexNormals();
+        const mesh = new THREE.Mesh(geo, frondMat);
+        frondGroup.add(mesh);
+        group.add(frondGroup);
+      }
+      waterfallGroup.add(group);
+    }
+
+    const fernCoords = [
+      [-7.9, 7.6, -11.0, 1.35],
+      [-3.1, 7.2, -11.4, 1.25],
+      [-8.7, 5.4, -9.8, 1.2],
+      [-2.1, 5.2, -9.9, 1.2],
+      [-8.4, 3.2, -8.3, 1.1],
+      [-1.7, 3.1, -8.3, 1.05],
+      [-7.4, 1.4, -6.9, 0.95],
+      [-1.8, 1.2, -6.7, 0.95]
+    ];
+    fernCoords.forEach((fc) => createFernCluster(fc[0], fc[1], fc[2], fc[3]));
+
+    // Semak bunga koral/sakura malam halus di sela batu air terjun
+    function createBlossomShrub(x, y, z) {
+      const g = new THREE.Group();
+      g.position.set(x, y, z);
+      const leafMat = new THREE.MeshStandardMaterial({ color: 0x163826, roughness: 0.8 });
+      const flowerMat = new THREE.MeshStandardMaterial({
+        color: 0xf498ad,
+        emissive: 0x42111f,
+        emissiveIntensity: 0.35,
+        roughness: 0.5
+      });
+      for (let i = 0; i < 6; i++) {
+        const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32 + Math.random() * 0.22, 1), leafMat);
+        bush.position.set((Math.random() - 0.5) * 0.8, Math.random() * 0.35, (Math.random() - 0.5) * 0.8);
+        g.add(bush);
+      }
+      for (let i = 0; i < 12; i++) {
+        const fl = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 5), flowerMat);
+        fl.position.set((Math.random() - 0.5) * 0.95, 0.15 + Math.random() * 0.4, (Math.random() - 0.5) * 0.95);
+        g.add(fl);
+      }
+      waterfallGroup.add(g);
+    }
+
+    createBlossomShrub(-7.8, 4.1, -9.2);
+    createBlossomShrub(-2.4, 2.2, -7.8);
+    createBlossomShrub(-6.8, 1.8, -7.4);
+
+    // Busa cipratan di zona jatuhan air terjun + kabut mist
+    const entryFoamMat = new THREE.MeshBasicMaterial({
+      map: foamTex,
+      transparent: true,
+      opacity: 0.52,
+      depthWrite: false
+    });
+    const entryFoam = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 3.6), entryFoamMat);
+    entryFoam.rotation.x = -Math.PI / 2;
+    entryFoam.position.set(WATERFALL_IMPACT.x, 0.04, WATERFALL_IMPACT.z + 0.2);
+    entryFoam.renderOrder = 4;
+    scene.add(entryFoam);
+
+    const mistCount = 80;
+    const mistPositions = new Float32Array(mistCount * 3);
+    const mistData = [];
+    for (let i = 0; i < mistCount; i++) {
+      const t = 0.2 + Math.random() * 0.8;
+      const p = mainWaterfallCurve.getPoint(t);
+      mistPositions[i * 3] = p.x + (Math.random() - 0.5) * 2.4;
+      mistPositions[i * 3 + 1] = p.y + Math.random() * 0.6;
+      mistPositions[i * 3 + 2] = p.z + (Math.random() - 0.5) * 1.8;
+      mistData.push({ baseT: t, phase: Math.random() * Math.PI * 2, ox: (Math.random() - 0.5) * 2.2 });
+    }
+    const mistGeo = new THREE.BufferGeometry();
+    mistGeo.setAttribute("position", new THREE.BufferAttribute(mistPositions, 3));
+    const mistMat = new THREE.PointsMaterial({
+      map: mistTex,
+      size: 0.85,
+      transparent: true,
+      opacity: 0.32,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    });
+    const mistPoints = new THREE.Points(mistGeo, mistMat);
+    mistPoints.renderOrder = 5;
+    scene.add(mistPoints);
+
+    // Gelembung udara bawah air naik di dekat jatuhan air terjun
+    const bubbleCount = 65;
+    const bubblePositions = new Float32Array(bubbleCount * 3);
+    const bubbleSpeeds = [];
+    for (let i = 0; i < bubbleCount; i++) {
+      bubblePositions[i * 3] = WATERFALL_IMPACT.x + (Math.random() - 0.5) * 3.6;
+      bubblePositions[i * 3 + 1] = -3.0 + Math.random() * 2.8;
+      bubblePositions[i * 3 + 2] = WATERFALL_IMPACT.z + (Math.random() - 0.5) * 3.0;
+      bubbleSpeeds.push(0.4 + Math.random() * 0.75);
+    }
+    const bubbleGeo = new THREE.BufferGeometry();
+    bubbleGeo.setAttribute("position", new THREE.BufferAttribute(bubblePositions, 3));
+    const bubbleMat = new THREE.PointsMaterial({
+      map: bubbleTex,
+      size: 0.16,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    });
+    const bubblePoints = new THREE.Points(bubbleGeo, bubbleMat);
+    scene.add(bubblePoints);
+
+    // Berkas cahaya bulan bawah air (Volumetric God Rays)
+    const godRaysGroup = new THREE.Group();
+    const rayMat = new THREE.MeshBasicMaterial({
+      color: 0x7ac4e8,
+      transparent: true,
+      opacity: 0.0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    });
+    for (let i = 0; i < 6; i++) {
+      const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 1.9, 5.2, 12, 1, true), rayMat);
+      cone.position.set(-2.5 + i * 1.4, -2.1, -1.5 + (i % 3) * 1.6);
+      cone.rotation.z = -0.22;
+      cone.rotation.x = 0.15;
+      godRaysGroup.add(cone);
+    }
+    scene.add(godRaysGroup);
+
+    /* =====================================================================
+       6. LAMPION BATU JEPANG, TERATAI & POHON SAKURA 3D PENUH
+       ===================================================================== */
+    function buildStoneLantern(pos) {
+      const group = new THREE.Group();
+      const stoneMat = new THREE.MeshStandardMaterial({
+        map: mossyRockTex,
+        color: 0x7c8287,
+        roughness: 0.85
+      });
+
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI * 2;
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.16, 0.68, 6), stoneMat);
+        leg.position.set(Math.cos(a) * 0.38, 0.28, Math.sin(a) * 0.38);
+        leg.rotation.z = -Math.cos(a) * 0.3;
+        leg.rotation.x = Math.sin(a) * 0.3;
+        leg.castShadow = true;
+        group.add(leg);
+      }
+
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.62, 0.18, 6), stoneMat);
+      base.position.y = 0.6;
+      group.add(base);
+
+      const coreMat = new THREE.MeshStandardMaterial({
+        color: 0xffd58f,
+        emissive: 0xff9f38,
+        emissiveIntensity: 2.3,
+        roughness: 0.4
+      });
+      const core = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.52, 6), coreMat);
+      core.position.y = 0.94;
+      group.add(core);
+
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.56, 0.07), stoneMat);
+        pillar.position.set(Math.cos(a) * 0.34, 0.94, Math.sin(a) * 0.34);
+        pillar.rotation.y = -a;
+        group.add(pillar);
+      }
+
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(1.06, 0.5, 6), stoneMat);
+      roof.position.y = 1.48;
+      roof.castShadow = true;
+      group.add(roof);
+
+      const finial = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), stoneMat);
+      finial.scale.set(1, 1.35, 1);
+      finial.position.y = 1.78;
+      group.add(finial);
+
+      const gy = getTerrainHeight(pos.x, pos.z);
+      group.position.set(pos.x, gy - 0.06, pos.z);
+      scene.add(group);
+      return coreMat;
+    }
+
+    const lanternCoreMat = buildStoneLantern(new THREE.Vector3(7.4, 0, -3.4));
+
+    // Teratai & Bunga Lotus
+    const lilyPads = [];
+    function createLilyPad(x, z, radius, rotY) {
+      const shape = new THREE.Shape();
+      shape.moveTo(0, 0);
+      shape.absarc(0, 0, radius, 0.34, Math.PI * 2 - 0.34, false);
+      shape.lineTo(0, 0);
+
+      const geo = new THREE.ShapeGeometry(shape, 24);
+      geo.rotateX(-Math.PI / 2);
+
+      const mat = new THREE.MeshStandardMaterial({
+        color: 0x204a33,
+        roughness: 0.42,
+        side: THREE.DoubleSide
+      });
+      const pad = new THREE.Mesh(geo, mat);
+      pad.position.set(x, 0.03, z);
+      pad.rotation.y = rotY;
+      pad.userData = { phase: Math.random() * Math.PI * 2 };
+      scene.add(pad);
+      lilyPads.push(pad);
+    }
+
+    function createLotusFlower(x, z, scale) {
+      const group = new THREE.Group();
+      const petalGeo = new THREE.SphereGeometry(0.18, 8, 8);
+      petalGeo.scale(0.55, 1.15, 0.2);
+      petalGeo.translate(0, 0.16, 0);
+
+      const petalMat = new THREE.MeshStandardMaterial({
+        color: 0xf7b9ca,
+        emissive: 0x3b121e,
+        emissiveIntensity: 0.35,
+        roughness: 0.35
+      });
+
+      for (let ring = 0; ring < 2; ring++) {
+        const count = ring === 0 ? 6 : 8;
+        const tilt = ring === 0 ? 0.52 : 1.02;
+        for (let i = 0; i < count; i++) {
+          const a = (i / count) * Math.PI * 2 + ring * 0.4;
+          const p = new THREE.Mesh(petalGeo, petalMat);
+          p.rotation.y = a;
+          p.rotation.x = tilt;
+          p.scale.setScalar(ring === 0 ? 0.85 : 1.05);
+          group.add(p);
+        }
+      }
+      group.position.set(x, 0.04, z);
+      group.scale.setScalar(scale);
+      group.userData = { phase: Math.random() * Math.PI * 2 };
+      scene.add(group);
+      lilyPads.push(group);
+    }
+
+    createLilyPad(5.2, 2.2, 0.65, 0.5);
+    createLilyPad(6.0, 2.9, 0.48, 2.2);
+    createLilyPad(4.4, 3.1, 0.55, 4.1);
+    createLotusFlower(5.25, 2.15, 1.05);
+
+    createLilyPad(-5.1, 3.8, 0.62, 1.4);
+    createLilyPad(-4.2, 4.4, 0.44, 3.6);
+    createLotusFlower(-5.05, 3.75, 0.88);
+
+    // ==================== POHON SAKURA 3D PENUH & RIMBUN ====================
+    const sakuraCanopyPoints = [];
+
+    function buildFullSakuraTree() {
+      const treeGroup = new THREE.Group();
+      const basePos = new THREE.Vector3(8.9, getTerrainHeight(8.9, -4.8) - 0.15, -4.8);
+      treeGroup.position.copy(basePos);
+      scene.add(treeGroup);
+
+      const barkMat = new THREE.MeshStandardMaterial({
+        map: barkTex,
+        color: 0x3b2b2d,
+        roughness: 0.92
+      });
+
+      function addTaperedBranch(points, rStart, rEnd, segs = 16) {
+        const curve = new THREE.CatmullRomCurve3(points);
+        const geo = new THREE.TubeGeometry(curve, segs, 1.0, 8, false);
+        const pos = geo.attributes.position;
+        for (let i = 0; i <= segs; i++) {
+          const t = i / segs;
+          const center = curve.getPoint(t);
+          const rad = rStart * (1 - t) + rEnd * t;
+          for (let j = 0; j <= 8; j++) {
+            const idx = i * 9 + j;
+            const vx = pos.getX(idx) - center.x;
+            const vy = pos.getY(idx) - center.y;
+            const vz = pos.getZ(idx) - center.z;
+            pos.setXYZ(idx, center.x + vx * rad, center.y + vy * rad, center.z + vz * rad);
+          }
+        }
+        geo.computeVertexNormals();
+        const mesh = new THREE.Mesh(geo, barkMat);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        treeGroup.add(mesh);
+        return curve;
+      }
+
+      // Akar mencengkeram batu tepi kolam
+      for (let r = 0; r < 5; r++) {
+        const a = (r / 5) * Math.PI * 2 + 0.4;
+        addTaperedBranch([
+          new THREE.Vector3(0, 0.7, 0),
+          new THREE.Vector3(Math.cos(a) * 0.9, 0.25, Math.sin(a) * 0.9),
+          new THREE.Vector3(Math.cos(a) * 1.75, -0.35, Math.sin(a) * 1.75)
+        ], 0.34, 0.08, 8);
+      }
+
+      // Batang utama meliuk anggun ke arah kolam
+      addTaperedBranch([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(-0.6, 2.2, 0.2),
+        new THREE.Vector3(-1.8, 4.4, 0.7),
+        new THREE.Vector3(-3.2, 6.0, 1.2)
+      ], 0.68, 0.26, 20);
+
+      // Cabang-cabang utama & sekunder menjulur lebar di atas kolam
+      const branchDefs = [
+        { pts: [[-1.6, 4.1, 0.6], [-4.2, 5.2, 1.5], [-6.8, 5.3, 2.2]], r0: 0.32, r1: 0.08 },
+        { pts: [[-2.0, 4.6, 0.8], [-4.4, 6.2, -0.8], [-6.6, 6.5, -2.0]], r0: 0.28, r1: 0.07 },
+        { pts: [[-1.2, 3.6, 0.4], [-2.5, 4.6, 2.8], [-4.0, 4.7, 4.5]], r0: 0.26, r1: 0.07 },
+        { pts: [[-2.6, 5.4, 1.0], [-2.0, 7.2, 0.2], [-1.2, 8.2, -0.8]], r0: 0.24, r1: 0.06 },
+        { pts: [[-1.0, 3.2, 0.2], [0.8, 4.8, -1.2], [2.2, 5.6, -2.2]], r0: 0.25, r1: 0.06 },
+        { pts: [[-3.2, 6.0, 1.2], [-5.2, 7.1, 0.6], [-7.2, 7.0, 0.2]], r0: 0.22, r1: 0.06 }
+      ];
+
+      const canopyCenters = [];
+      branchDefs.forEach((bd) => {
+        const vecs = bd.pts.map((p) => new THREE.Vector3(p[0], p[1], p[2]));
+        const curve = addTaperedBranch(vecs, bd.r0, bd.r1, 14);
+        for (let s = 0.42; s <= 1.0; s += 0.24) {
+          canopyCenters.push(curve.getPoint(s));
+        }
+      });
+
+      // Kanopi bunga sakura 3D berlapis (Sprite tekstur bunga + cluster 3D lembut)
+      const spriteMatPink = new THREE.SpriteMaterial({
+        map: sakuraClusterTex,
+        color: 0xffd2df,
+        transparent: true,
+        opacity: 0.94,
+        depthWrite: false
+      });
+      const spriteMatSoft = new THREE.SpriteMaterial({
+        map: sakuraClusterTex,
+        color: 0xf4a7b9,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false
+      });
+
+      canopyCenters.forEach((center) => {
+        for (let k = 0; k < 7; k++) {
+          const sp = new THREE.Sprite(k % 2 === 0 ? spriteMatPink : spriteMatSoft);
+          const lx = center.x + (Math.random() - 0.5) * 2.5;
+          const ly = center.y + (Math.random() - 0.35) * 1.6;
+          const lz = center.z + (Math.random() - 0.5) * 2.5;
+          sp.position.set(lx, ly, lz);
+          const sc = 1.65 + Math.random() * 1.45;
+          sp.scale.set(sc, sc, 1);
+          treeGroup.add(sp);
+
+          // Simpan koordinat dunia untuk titik jatuh kelopak sakura
+          sakuraCanopyPoints.push(new THREE.Vector3(basePos.x + lx, basePos.y + ly, basePos.z + lz));
+        }
+      });
+    }
+
+    buildFullSakuraTree();
+
+    /* =====================================================================
+       7. PERMUKAAN AIR 3D DOUBLE-SIDED (ATAS: FRESNEL & RIAK, BAWAH: SNELL'S WINDOW)
+       ===================================================================== */
+    const MAX_RIPPLES = 8;
+    const rippleUniformArray = [];
+    for (let i = 0; i < MAX_RIPPLES; i++) {
+      rippleUniformArray.push(new THREE.Vector4(999, 999, -99, 0));
+    }
+    let rippleWriteIdx = 0;
+    let clockTime = 0;
+
+    const sakuraPetals = [];
+
+    function addWaterRipple(x, z, strength = 1.0) {
+      rippleUniformArray[rippleWriteIdx].set(x, z, clockTime, strength);
+      rippleWriteIdx = (rippleWriteIdx + 1) % MAX_RIPPLES;
+
+      for (const petal of sakuraPetals) {
+        if (!petal.userData.floating) continue;
+        const dx = petal.position.x - x;
+        const dz = petal.position.z - z;
+        const d = Math.hypot(dx, dz);
+        if (d > 0.05 && d < 2.8) {
+          const push = (1 - d / 2.8) * 0.05 * strength;
+          petal.userData.vx += (dx / d) * push;
+          petal.userData.vz += (dz / d) * push;
+        }
+      }
+    }
+
+    const waterUniforms = {
+      uTime: { value: 0 },
+      uRipples: { value: rippleUniformArray },
+      uMoonDir: { value: new THREE.Vector3(12, 22, -10).normalize() },
+      uLanternPos: { value: LANTERN_POS },
+      uStreamEntry: { value: new THREE.Vector2(WATERFALL_IMPACT.x, WATERFALL_IMPACT.z) },
+      uFogColor: { value: currentBgColor },
+      uFogDensity: { value: 0.022 }
+    };
+
+    const waterGeo = new THREE.PlaneGeometry(24, 21, 76, 66);
+    waterGeo.rotateX(-Math.PI / 2);
+
+    const waterMat = new THREE.ShaderMaterial({
+      uniforms: waterUniforms,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide, // Terlihat realistis baik dari atas maupun dari bawah air!
+      vertexShader: `
+        uniform float uTime;
+        uniform vec4 uRipples[8];
+        varying vec3 vWorldPos;
+
+        float calcWave(vec2 p, float t) {
+          float h = 0.0;
+          h += sin(p.x * 1.05 + t * 1.05) * 0.014;
+          h += cos(p.y * 1.25 - t * 0.92) * 0.012;
+          h += sin((p.x + p.y) * 1.95 + t * 1.4) * 0.007;
+          for (int i = 0; i < 8; i++) {
+            float age = t - uRipples[i].z;
+            if (age > 0.0 && age < 4.0) {
+              float d = length(p - uRipples[i].xy);
+              float front = age * 2.15;
+              float df = (d - front) * 1.9;
+              float ring = exp(-df * df);
+              float fade = exp(-age * 0.92) * uRipples[i].w;
+              h += sin((d - front) * 9.5) * ring * fade * 0.055;
+            }
+          }
+          return h;
+        }
+
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          wp.y += calcWave(wp.xz, uTime);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        #ifdef GL_FRAGMENT_PRECISION_HIGH
+        precision highp float;
+        #else
+        precision mediump float;
+        #endif
+
+        uniform float uTime;
+        uniform vec4 uRipples[8];
+        uniform vec3 uMoonDir;
+        uniform vec3 uLanternPos;
+        uniform vec2 uStreamEntry;
+        uniform vec3 uFogColor;
+        uniform float uFogDensity;
+
+        varying vec3 vWorldPos;
+
+        float calcWaveHeight(vec2 p, float t) {
+          float h = 0.0;
+          h += sin(p.x * 1.3 + t * 1.15) * 0.016;
+          h += cos(p.y * 1.55 - t * 0.95) * 0.014;
+          h += sin((p.x - p.y) * 2.5 + t * 1.65) * 0.008;
+
+          for (int i = 0; i < 8; i++) {
+            float age = t - uRipples[i].z;
+            if (age > 0.0 && age < 4.0) {
+              float d = length(p - uRipples[i].xy);
+              float front = age * 2.15;
+              float df = (d - front) * 1.9;
+              float ring = exp(-df * df);
+              float fade = exp(-age * 0.88) * uRipples[i].w;
+              h += sin((d - front) * 10.2) * ring * fade * 0.068;
+            }
+          }
+          return h;
+        }
+
+        void main() {
+          vec2 p = vWorldPos.xz;
+          float eps = 0.07;
+          float hL = calcWaveHeight(p - vec2(eps, 0.0), uTime);
+          float hR = calcWaveHeight(p + vec2(eps, 0.0), uTime);
+          float hD = calcWaveHeight(p - vec2(0.0, eps), uTime);
+          float hU = calcWaveHeight(p + vec2(0.0, eps), uTime);
+
+          vec3 N = normalize(vec3(hL - hR, 2.0 * eps * 1.45, hD - hU));
+          vec3 V = normalize(cameraPosition - vWorldPos);
+
+          vec3 color;
+          float alpha;
+
+          if (gl_FrontFacing) {
+            // Tampilan dari ATAS permukaan air
+            float fresnel = pow(max(1.0 - max(dot(N, V), 0.0), 0.0), 3.0);
+            vec3 deepTint = vec3(0.03, 0.11, 0.17);
+            vec3 skyReflect = mix(vec3(0.08, 0.16, 0.26), vec3(0.36, 0.23, 0.30), fresnel * 0.48);
+            color = mix(deepTint, skyReflect, fresnel * 0.85);
+
+            vec3 Hmoon = normalize(uMoonDir + V);
+            float specMoon = pow(max(dot(N, Hmoon), 0.0), 92.0);
+            color += vec3(0.75, 0.88, 1.0) * specMoon * 1.25;
+
+            vec3 toLantern = uLanternPos - vWorldPos;
+            float dLantern = length(toLantern);
+            vec3 Hlantern = normalize(normalize(toLantern) + V);
+            float specLantern = pow(max(dot(N, Hlantern), 0.0), 36.0);
+            float attL = 1.0 / (1.0 + 0.07 * dLantern + 0.016 * dLantern * dLantern);
+            color += vec3(1.18, 0.72, 0.28) * specLantern * attL * 2.7;
+
+            float rippleSpark = clamp((abs(N.x) + abs(N.z)) * 1.45 - 0.14, 0.0, 1.0);
+            color += vec3(0.95, 0.68, 0.76) * rippleSpark * 0.24;
+
+            float dEntry = length(p - uStreamEntry);
+            float foamRing = exp(-dEntry * 0.85) * (0.45 + 0.35 * sin(dEntry * 6.5 - uTime * 3.8));
+            color = mix(color, vec3(0.82, 0.92, 0.98), clamp(foamRing * 0.58, 0.0, 0.58));
+
+            alpha = clamp(0.24 + fresnel * 0.48 + specMoon * 0.5 + specLantern * attL * 0.45 + foamRing * 0.24, 0.22, 0.84);
+          } else {
+            // Tampilan dari BAWAH air (Snell's window + kilau bulan & sakura menembus air)
+            vec3 Ndown = -N;
+            float viewUp = max(dot(Ndown, V), 0.0);
+            float snell = smoothstep(0.28, 0.82, viewUp);
+            vec3 underMirror = vec3(0.04, 0.22, 0.30);
+            vec3 skyWindow = vec3(0.24, 0.48, 0.64) + vec3(0.22, 0.12, 0.16) * (0.5 + 0.5 * sin(p.x * 0.5 + uTime));
+            color = mix(underMirror, skyWindow, snell);
+            float shimmer = pow(max(abs(N.x) + abs(N.z), 0.0), 1.4) * 1.2;
+            color += vec3(0.55, 0.85, 0.98) * shimmer * 0.45;
+            alpha = mix(0.42, 0.22, snell);
+          }
+
+          float distCam = length(cameraPosition - vWorldPos);
+          float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * distCam * distCam);
+          color = mix(color, uFogColor, clamp(fogFactor, 0.0, 1.0));
+
+          gl_FragColor = vec4(color, alpha);
+        }
+      `
+    });
+
+    const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+    waterMesh.position.y = 0.0;
+    waterMesh.renderOrder = 2;
+    scene.add(waterMesh);
+
+    /* =====================================================================
+       8. 9 IKAN KOI 3D ANATOMIS + PERBAIKAN AI RENANG 3D (BEBAS PUTAR DI UJUNG)
+       ===================================================================== */
+    const KOI_VARIETIES = [
+      {
+        name: "Kohaku",
+        base: "#f8f4ed",
+        hi: "#df3c27",
+        hiSpots: [
+          { u: 0.13, v: 0.50, ru: 0.11, rv: 0.22 },
+          { u: 0.42, v: 0.44, ru: 0.15, rv: 0.26 },
+          { u: 0.72, v: 0.54, ru: 0.14, rv: 0.22 }
+        ],
+        finTint: "252, 246, 238",
+        finEdge: "238, 128, 108"
+      },
+      {
+        name: "Taisho Sanke",
+        base: "#f7f3eb",
+        hi: "#d93829",
+        sumi: "#1a1e24",
+        hiSpots: [
+          { u: 0.18, v: 0.52, ru: 0.12, rv: 0.24 },
+          { u: 0.56, v: 0.46, ru: 0.16, rv: 0.26 }
+        ],
+        sumiSpots: [
+          { u: 0.34, v: 0.62, ru: 0.06, rv: 0.12 },
+          { u: 0.48, v: 0.38, ru: 0.07, rv: 0.11 },
+          { u: 0.74, v: 0.52, ru: 0.07, rv: 0.12 }
+        ],
+        finTint: "248, 244, 238",
+        finEdge: "170, 175, 185"
+      },
+      {
+        name: "Yamabuki Ogon",
+        base: "#f2c14e",
+        belly: "#f5e3b0",
+        hi: "#d9921e",
+        hiSpots: [
+          { u: 0.26, v: 0.5, ru: 0.22, rv: 0.25 },
+          { u: 0.65, v: 0.5, ru: 0.24, rv: 0.22 }
+        ],
+        finTint: "252, 224, 146",
+        finEdge: "245, 200, 105"
+      },
+      {
+        name: "Showa",
+        base: "#1f2329",
+        belly: "#d7d2c9",
+        hi: "#e04832",
+        sumi: "#f6f2ec",
+        hiSpots: [
+          { u: 0.16, v: 0.5, ru: 0.13, rv: 0.27 },
+          { u: 0.52, v: 0.48, ru: 0.14, rv: 0.25 }
+        ],
+        sumiSpots: [
+          { u: 0.33, v: 0.52, ru: 0.11, rv: 0.26 },
+          { u: 0.72, v: 0.46, ru: 0.10, rv: 0.22 }
+        ],
+        finTint: "238, 232, 224",
+        finEdge: "90, 92, 98"
+      },
+      {
+        name: "Tancho",
+        base: "#faf6f0",
+        hi: "#e33122",
+        hiSpots: [{ u: 0.12, v: 0.5, ru: 0.068, rv: 0.16 }],
+        finTint: "255, 250, 245",
+        finEdge: "240, 212, 210"
+      },
+      {
+        name: "Yozakura Koi",
+        base: "#fbf3f5",
+        hi: "#f090aa",
+        sumi: "#d4af37",
+        hiSpots: [
+          { u: 0.18, v: 0.5, ru: 0.14, rv: 0.25 },
+          { u: 0.54, v: 0.44, ru: 0.16, rv: 0.25 },
+          { u: 0.78, v: 0.54, ru: 0.1, rv: 0.18 }
+        ],
+        sumiSpots: [
+          { u: 0.36, v: 0.56, ru: 0.055, rv: 0.1 },
+          { u: 0.62, v: 0.52, ru: 0.05, rv: 0.09 }
+        ],
+        finTint: "255, 235, 242",
+        finEdge: "244, 167, 185"
+      },
+      {
+        name: "Asagi",
+        base: "#7a98b0",
+        belly: "#f2ece4",
+        hi: "#e26347",
+        hiSpots: [
+          { u: 0.30, v: 0.24, ru: 0.18, rv: 0.12 },
+          { u: 0.30, v: 0.76, ru: 0.18, rv: 0.12 },
+          { u: 0.65, v: 0.25, ru: 0.14, rv: 0.1 }
+        ],
+        finTint: "235, 240, 248",
+        finEdge: "228, 128, 102"
+      },
+      {
+        name: "Platinum Ogon",
+        base: "#f2f5f8",
+        belly: "#ffffff",
+        hi: "#dce4ec",
+        hiSpots: [{ u: 0.45, v: 0.5, ru: 0.28, rv: 0.22 }],
+        finTint: "248, 252, 255",
+        finEdge: "200, 216, 230"
+      },
+      {
+        name: "Hi Utsuri",
+        base: "#1a1d22",
+        belly: "#d46a38",
+        hi: "#e84a27",
+        hiSpots: [
+          { u: 0.15, v: 0.5, ru: 0.14, rv: 0.26 },
+          { u: 0.48, v: 0.52, ru: 0.16, rv: 0.28 },
+          { u: 0.78, v: 0.48, ru: 0.12, rv: 0.22 }
+        ],
+        finTint: "240, 120, 82",
+        finEdge: "42, 44, 50"
+      }
+    ];
+
+    function koiHalfWidth(t) {
+      if (t < 0.08) return 0.02 + 0.14 * Math.sin((t / 0.08) * (Math.PI / 2));
+      if (t < 0.28) return 0.16 + 0.11 * Math.sin(((t - 0.08) / 0.2) * (Math.PI / 2));
+      return 0.27 * (1.0 - 0.84 * Math.pow((t - 0.28) / 0.72, 1.25));
+    }
+
+    function koiHalfHeight(t) {
+      if (t < 0.08) return 0.015 + 0.1 * Math.sin((t / 0.08) * (Math.PI / 2));
+      if (t < 0.3) return 0.115 + 0.115 * Math.sin(((t - 0.08) / 0.22) * (Math.PI / 2));
+      return 0.23 * (1.0 - 0.76 * Math.pow((t - 0.3) / 0.7, 1.35));
+    }
+
+    function buildKoiBodyGeometry(length = 2.05, segsL = 20, segsC = 14) {
+      const positions = [];
+      const uvs = [];
+      const indices = [];
+      const basePositions = [];
+      const tList = [];
+
+      for (let i = 0; i <= segsL; i++) {
+        const t = i / segsL;
+        const z = (0.5 - t) * length;
+        const hw = koiHalfWidth(t);
+        const hh = koiHalfHeight(t);
+
+        for (let j = 0; j <= segsC; j++) {
+          const v = j / segsC;
+          const phi = v * Math.PI * 2;
+          const x = Math.sin(phi) * hw;
+          const rawY = -Math.cos(phi);
+          const y = rawY * (rawY > 0 ? hh * 1.05 : hh * 0.82);
+
+          positions.push(x, y, z);
+          basePositions.push(x, y, z);
+          tList.push(t);
+          uvs.push(t, v);
+        }
+      }
+
+      const stride = segsC + 1;
+      for (let i = 0; i < segsL; i++) {
+        for (let j = 0; j < segsC; j++) {
+          const a = i * stride + j;
+          const b = (i + 1) * stride + j;
+          const c = i * stride + (j + 1);
+          const d = (i + 1) * stride + (j + 1);
+          indices.push(a, b, c, b, d, c);
+        }
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      return { geo, basePositions, tList };
+    }
+
+    function buildFanFinGeometry(widthLen, lengthBack, curveDrop = 0.04, segments = 5) {
+      const geo = new THREE.PlaneGeometry(widthLen, lengthBack, segments, 4);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const u = (pos.getX(i) + widthLen / 2) / widthLen;
+        const v = pos.getY(i) / (lengthBack / 2);
+        const spread = 0.35 + u * 0.92;
+        pos.setXYZ(i, u * widthLen, -u * u * curveDrop + Math.sin(u * Math.PI) * 0.02, v * (lengthBack * 0.5) * spread - u * widthLen * 0.35);
+      }
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    const kois = [];
+    const pellets3D = [];
+
+    class Koi3D {
+      constructor(variety, scale, index, total) {
+        this.scale = scale;
+        this.group = new THREE.Group();
+
+        const skinTex = createKoiSkinTexture(variety);
+        const finTex = createFinTexture(variety.finTint, variety.finEdge);
+
+        const bodyData = buildKoiBodyGeometry(2.05, 20, 14);
+        this.bodyGeo = bodyData.geo;
+        this.basePositions = bodyData.basePositions;
+        this.tList = bodyData.tList;
+
+        const bodyMat = new THREE.MeshStandardMaterial({
+          map: skinTex,
+          roughness: 0.22,
+          metalness: 0.08
+        });
+
+        this.bodyMesh = new THREE.Mesh(this.bodyGeo, bodyMat);
+        this.group.add(this.bodyMesh);
+
+        const finMat = new THREE.MeshStandardMaterial({
+          map: finTex,
+          transparent: true,
+          opacity: 0.86,
+          roughness: 0.32,
+          side: THREE.DoubleSide,
+          depthWrite: false
+        });
+
+        const pecGeo = buildFanFinGeometry(0.48, 0.36, 0.05, 5);
+        this.pectoralR = new THREE.Mesh(pecGeo, finMat);
+        this.pectoralR.position.set(0.24, -0.06, 0.38);
+        this.pectoralR.rotation.set(0.08, 0.45, -0.18);
+        this.group.add(this.pectoralR);
+
+        this.pectoralL = new THREE.Mesh(pecGeo, finMat);
+        this.pectoralL.scale.x = -1;
+        this.pectoralL.position.set(-0.24, -0.06, 0.38);
+        this.pectoralL.rotation.set(0.08, -0.45, 0.18);
+        this.group.add(this.pectoralL);
+
+        const pelvGeo = buildFanFinGeometry(0.25, 0.22, 0.03, 3);
+        const pelvR = new THREE.Mesh(pelvGeo, finMat);
+        pelvR.position.set(0.11, -0.12, -0.08);
+        pelvR.rotation.set(0.12, 0.65, -0.35);
+        this.group.add(pelvR);
+
+        const pelvL = new THREE.Mesh(pelvGeo, finMat);
+        pelvL.scale.x = -1;
+        pelvL.position.set(-0.11, -0.12, -0.08);
+        pelvL.rotation.set(0.12, -0.65, 0.35);
+        this.group.add(pelvL);
+
+        // Ekor butterfly
+        const tailGeo = new THREE.PlaneGeometry(0.62, 0.6, 6, 6);
+        const tp = tailGeo.attributes.position;
+        for (let i = 0; i < tp.count; i++) {
+          const u = (tp.getX(i) + 0.31) / 0.62;
+          const v = tp.getY(i) / 0.3;
+          const notch = Math.exp(-v * v * 4.5) * u * 0.17;
+          tp.setXYZ(i, 0, v * (0.06 + u * 0.3), -(u * 0.62 - notch));
+        }
+        tailGeo.computeVertexNormals();
+        this.tailMesh = new THREE.Mesh(tailGeo, finMat);
+        this.tailMesh.position.set(0, 0, -0.98);
+        this.group.add(this.tailMesh);
+
+        // Sirip punggung
+        const dorsalGeo = new THREE.PlaneGeometry(0.68, 0.19, 6, 1);
+        const dp = dorsalGeo.attributes.position;
+        for (let i = 0; i < dp.count; i++) {
+          const u = (dp.getX(i) + 0.34) / 0.68;
+          const isTop = dp.getY(i) > 0;
+          dp.setXYZ(i, 0, isTop ? 0.12 + Math.sin(u * Math.PI) * 0.09 : 0.0, 0.25 - u * 0.74);
+        }
+        dorsalGeo.computeVertexNormals();
+        this.dorsalMesh = new THREE.Mesh(dorsalGeo, finMat);
+        this.dorsalMesh.position.set(0, 0.15, -0.02);
+        this.group.add(this.dorsalMesh);
+
+        // Mata & kumis
+        const eyeGeo = new THREE.SphereGeometry(0.038, 8, 8);
+        const eyeMat = new THREE.MeshStandardMaterial({ color: 0x0a0d12, roughness: 0.08, metalness: 0.4 });
+        const barbGeo = new THREE.CylinderGeometry(0.006, 0.011, 0.13, 4);
+        const barbMat = new THREE.MeshStandardMaterial({ color: 0xe6dacb, roughness: 0.5 });
+
+        [-1, 1].forEach((side) => {
+          const eye = new THREE.Mesh(eyeGeo, eyeMat);
+          eye.position.set(side * 0.196, 0.05, 0.76);
+          this.group.add(eye);
+
+          const barb = new THREE.Mesh(barbGeo, barbMat);
+          barb.position.set(side * 0.056, -0.025, 0.98);
+          barb.rotation.set(0.9, side * 0.45, -side * 0.55);
+          this.group.add(barb);
+        });
+
+        this.group.scale.setScalar(scale);
+        scene.add(this.group);
+
+        this.shadowMesh = new THREE.Mesh(
+          new THREE.PlaneGeometry(2.2 * scale, 0.82 * scale),
+          new THREE.MeshBasicMaterial({
+            map: shadowBlobTex,
+            transparent: true,
+            opacity: 0.52,
+            depthWrite: false
+          })
+        );
+        this.shadowMesh.rotation.x = -Math.PI / 2;
+        scene.add(this.shadowMesh);
+
+        // Posisi awal tersebar merata di seluruh kolam
+        const spreadAngle = (index / total) * Math.PI * 2 + 0.25;
+        const initPos = getPondBoundary(spreadAngle, 0.22 + (index % 3) * 0.18);
+        this.x = initPos.x;
+        this.z = initPos.z;
+        this.y = -0.7 - Math.random() * 1.1;
+        this.angle = spreadAngle + Math.PI * 0.75;
+        this.pitch = 0;
+        this.roll = 0;
+        this.baseSpeed = 1.45 + Math.random() * 0.45;
+        this.speed = this.baseSpeed;
+        this.swimPhase = Math.random() * Math.PI * 2;
+        this.turnBend = 0;
+        this.startleTimer = 0;
+
+        // Waypoint 3D interior (memperbaiki bug ikan putar-putar di ujung kolam)
+        this.waypoint = new THREE.Vector3();
+        this.pickNewInteriorWaypoint();
+      }
+
+      pickNewInteriorWaypoint() {
+        // Pilih titik acak di dalam kolam (nd <= 0.68) yang cukup jauh dari posisi sekarang
+        for (let tries = 0; tries < 8; tries++) {
+          const a = Math.random() * Math.PI * 2;
+          const rScale = 0.12 + Math.random() * 0.56;
+          const pt = getPondBoundary(a, rScale);
+          if (Math.hypot(pt.x - this.x, pt.z - this.z) > 3.2) {
+            this.waypoint.set(pt.x, -0.45 - Math.random() * 1.75, pt.z);
+            return;
+          }
+        }
+        this.waypoint.set((Math.random() - 0.5) * 4, -1.1, (Math.random() - 0.5) * 4);
+      }
+
+      startle(rx, rz) {
+        this.startleTimer = 0.75;
+        const awayAngle = Math.atan2(this.x - rx, this.z - rz) + (Math.random() - 0.5) * 0.4;
+        const targetX = this.x + Math.sin(awayAngle) * 4.0;
+        const targetZ = this.z + Math.cos(awayAngle) * 4.0;
+        const { nd } = getPondNormalizedDist(targetX, targetZ);
+        if (nd < 0.7) {
+          this.waypoint.set(targetX, -1.65, targetZ);
+        } else {
+          this.pickNewInteriorWaypoint();
+        }
+      }
+
+      update(dt, allKois, selfIdx) {
+        let targetX = this.waypoint.x;
+        let targetY = this.waypoint.y;
+        let targetZ = this.waypoint.z;
+        let desiredSpeed = this.baseSpeed;
+        let turnRate = 2.2;
+        let chasing = false;
+
+        if (this.startleTimer > 0) {
+          this.startleTimer -= dt;
+          desiredSpeed = this.baseSpeed * 2.1;
+          turnRate = 3.8;
+        } else if (pellets3D.length > 0) {
+          let bestIdx = -1;
+          let bestD = Infinity;
+          for (let i = 0; i < pellets3D.length; i++) {
+            const p = pellets3D[i];
+            const d = Math.hypot(p.position.x - this.x, p.position.z - this.z);
+            if (d < bestD) {
+              bestD = d;
+              bestIdx = i;
+            }
+          }
+          if (bestIdx !== -1) {
+            chasing = true;
+            const target = pellets3D[bestIdx];
+            targetX = target.position.x;
+            targetY = -0.22;
+            targetZ = target.position.z;
+            desiredSpeed = this.baseSpeed * (bestD < 1.5 ? 1.15 : 1.75);
+            turnRate = bestD < 2.2 ? 4.8 : 3.2;
+
+            if (bestD < 0.85 * this.scale && Math.abs(this.y - targetY) < 0.55) {
+              scene.remove(target);
+              pellets3D.splice(bestIdx, 1);
+              addWaterRipple(this.x, this.z, 0.85);
+              this.pickNewInteriorWaypoint();
+            }
+          }
+        }
+
+        // Jika sudah mendekati waypoint atau mendekati tepi kolam, langsung ganti waypoint baru ke tengah/sisi lain
+        const distWp = Math.hypot(targetX - this.x, targetZ - this.z);
+        const { nd } = getPondNormalizedDist(this.x, this.z);
+        if (!chasing && (distWp < 1.35 || nd > 0.74)) {
+          this.pickNewInteriorWaypoint();
+          targetX = this.waypoint.x;
+          targetY = this.waypoint.y;
+          targetZ = this.waypoint.z;
+        }
+
+        // Pemisahan halus antar ikan
+        let sepX = 0;
+        let sepZ = 0;
+        for (let j = 0; j < allKois.length; j++) {
+          if (j === selfIdx) continue;
+          const o = allKois[j];
+          const dx = this.x - o.x;
+          const dz = this.z - o.z;
+          const d = Math.hypot(dx, dz);
+          if (d > 0.05 && d < 1.75) {
+            const w = (1.75 - d) / 1.75;
+            sepX += (dx / d) * w;
+            sepZ += (dz / d) * w;
+          }
+        }
+
+        const dirX = targetX - this.x;
+        const dirZ = targetZ - this.z;
+        const dirLen = Math.hypot(dirX, dirZ) || 1;
+        const steerX = dirX / dirLen + sepX * (chasing ? 0.28 : 0.65);
+        const steerZ = dirZ / dirLen + sepZ * (chasing ? 0.28 : 0.65);
+        const desiredAngle = Math.atan2(steerX, steerZ);
+
+        let diff = desiredAngle - this.angle;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+
+        const appliedTurn = diff * Math.min(1, turnRate * dt);
+        this.angle += appliedTurn;
+        this.turnBend += (Math.max(-0.36, Math.min(0.36, diff * 0.45)) - this.turnBend) * 0.12;
+
+        // Pitch 3D (hidung naik/turun) & roll halus saat berbelok
+        const dy = targetY - this.y;
+        const desiredPitch = Math.max(-0.42, Math.min(0.42, -Math.atan2(dy, Math.max(distWp, 1.4))));
+        this.pitch += (desiredPitch - this.pitch) * Math.min(1, 3.2 * dt);
+        this.roll += (-this.turnBend * 0.48 - this.roll) * Math.min(1, 4.0 * dt);
+
+        this.speed += (desiredSpeed - this.speed) * Math.min(1, 3.2 * dt);
+        this.swimPhase += dt * (4.6 + this.speed * 2.5);
+
+        this.x += Math.sin(this.angle) * this.speed * dt;
+        this.z += Math.cos(this.angle) * this.speed * dt;
+        this.y += dy * Math.min(1, 1.4 * dt);
+
+        // Pastikan ikan tidak pernah menembus dasar kolam atau melompat keluar air
+        const bedY = getTerrainHeight(this.x, this.z);
+        this.y = Math.max(bedY + 0.48, Math.min(-0.22, this.y));
+
+        this.group.position.set(this.x, this.y, this.z);
+        this.group.rotation.set(this.pitch, this.angle, this.roll, "YXZ");
+
+        // Undulasi tubuh S-curve
+        const posAttr = this.bodyGeo.attributes.position;
+        const len = this.tList.length;
+        for (let i = 0; i < len; i++) {
+          const t = this.tList[i];
+          const bx = this.basePositions[i * 3];
+          const by = this.basePositions[i * 3 + 1];
+          const bz = this.basePositions[i * 3 + 2];
+          const amp = 0.016 + Math.pow(t, 1.65) * 0.25;
+          const wave = Math.sin(this.swimPhase - t * 4.5) * amp;
+          const bend = -this.turnBend * Math.pow(t, 1.55) * 0.55;
+          posAttr.setXYZ(i, bx + wave + bend, by, bz);
+        }
+        posAttr.needsUpdate = true;
+
+        this.tailMesh.position.x = Math.sin(this.swimPhase - 4.5) * 0.265 - this.turnBend * 0.55;
+        this.tailMesh.rotation.y = Math.cos(this.swimPhase - 4.7) * 0.36 - this.turnBend * 0.38;
+
+        this.dorsalMesh.position.x = Math.sin(this.swimPhase - 1.8) * 0.045;
+        const pecFlap = Math.sin(this.swimPhase * 0.65) * 0.22;
+        this.pectoralR.rotation.y = 0.45 + pecFlap;
+        this.pectoralL.rotation.y = -0.45 - pecFlap;
+
+        // Bayangan di dasar kolam (sembunyikan saat kamera di bawah air melihat ke atas)
+        this.shadowMesh.visible = underwaterBlend < 0.5;
+        this.shadowMesh.position.set(this.x + 0.16, bedY + 0.05, this.z - 0.14);
+        this.shadowMesh.rotation.z = this.angle;
+      }
+    }
+
+    KOI_VARIETIES.forEach((v, idx) => {
+      kois.push(new Koi3D(v, 0.85 + (idx % 3) * 0.12, idx, KOI_VARIETIES.length));
+    });
+
+    /* =====================================================================
+       9. ~140 KELOPAK SAKURA BERJATUHAN & PELET PAKAN KOI
+       ===================================================================== */
+    const petalShape = new THREE.Shape();
+    petalShape.moveTo(0, -0.09);
+    petalShape.bezierCurveTo(0.08, -0.06, 0.09, 0.07, 0.02, 0.1);
+    petalShape.lineTo(0, 0.06);
+    petalShape.lineTo(-0.02, 0.1);
+    petalShape.bezierCurveTo(-0.09, 0.07, -0.08, -0.06, 0, -0.09);
+    const petalGeo = new THREE.ShapeGeometry(petalShape, 8);
+    const petalMats = [
+      new THREE.MeshBasicMaterial({ color: 0xffd2de, side: THREE.DoubleSide, transparent: true, opacity: 0.92 }),
+      new THREE.MeshBasicMaterial({ color: 0xf4a7b9, side: THREE.DoubleSide, transparent: true, opacity: 0.88 }),
+      new THREE.MeshBasicMaterial({ color: 0xe688a2, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+    ];
+
+    function resetPetalToCanopy(m) {
+      const src = sakuraCanopyPoints[Math.floor(Math.random() * sakuraCanopyPoints.length)];
+      m.position.set(
+        src.x + (Math.random() - 0.5) * 1.8,
+        src.y + (Math.random() - 0.5) * 1.2,
+        src.z + (Math.random() - 0.5) * 1.8
+      );
+      m.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+      m.userData.floating = false;
+      m.userData.vx = -0.012 - Math.random() * 0.012;
+      m.userData.vy = -0.011 - Math.random() * 0.009;
+      m.userData.vz = 0.004 + Math.random() * 0.01;
+    }
+
+    for (let i = 0; i < 140; i++) {
+      const m = new THREE.Mesh(petalGeo, petalMats[i % petalMats.length]);
+      m.scale.setScalar(0.95 + Math.random() * 0.7);
+      m.userData = {
+        floating: false,
+        vx: -0.012,
+        vy: -0.012,
+        vz: 0.008,
+        sway: Math.random() * Math.PI * 2,
+        rotSpeed: (Math.random() - 0.5) * 0.04
+      };
+      if (i % 3 === 0) {
+        const a = Math.random() * Math.PI * 2;
+        const bp = getPondBoundary(a, Math.random() * 0.88);
+        m.position.set(bp.x, 0.035, bp.z);
+        m.rotation.set(-Math.PI / 2, 0, Math.random() * Math.PI * 2);
+        m.userData.floating = true;
+        m.userData.vx = 0.003;
+        m.userData.vz = 0.003;
+      } else {
+        resetPetalToCanopy(m);
+        m.position.y -= Math.random() * 4.5;
+      }
+      m.renderOrder = 4;
+      scene.add(m);
+      sakuraPetals.push(m);
+    }
+
+    const pelletGeo = new THREE.SphereGeometry(0.13, 10, 8);
+    const pelletMat = new THREE.MeshStandardMaterial({
+      color: 0xe6be5c,
+      emissive: 0x5c3e08,
+      emissiveIntensity: 0.55,
+      roughness: 0.42
+    });
+
+    function dropPelletsAt(x, z, count = 3) {
+      const { nd } = getPondNormalizedDist(x, z);
+      let bx = x;
+      let bz = z;
+      if (nd > 0.82) {
+        const s = 0.8 / nd;
+        bx *= s;
+        bz *= s;
+      }
+      for (let i = 0; i < count; i++) {
+        const px = bx + (Math.random() - 0.5) * 0.85;
+        const pz = bz + (Math.random() - 0.5) * 0.85;
+        const pel = new THREE.Mesh(pelletGeo, pelletMat);
+        pel.position.set(px, 0.045, pz);
+        pel.userData = { phase: Math.random() * Math.PI * 2 };
+        scene.add(pel);
+        pellets3D.push(pel);
+        addWaterRipple(px, pz, 0.72);
+      }
+    }
+
+    /* =====================================================================
+       10. INTERAKSI RAYCASTING AIR + FALLBACK MOUSE/SENTUH (TANPA UI TAMBAHAN)
+       ===================================================================== */
+    const pointerMarker = new THREE.Mesh(
+      new THREE.RingGeometry(0.22, 0.34, 24),
+      new THREE.MeshBasicMaterial({ color: 0xf4a7b9, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false })
+    );
+    pointerMarker.rotation.x = -Math.PI / 2;
+    pointerMarker.position.y = 0.06;
+    pointerMarker.visible = false;
+    pointerMarker.renderOrder = 6;
+    scene.add(pointerMarker);
+
+    const waterPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const raycaster = new THREE.Raycaster();
+    const ndcTmp = new THREE.Vector2();
+    const hitPoint = new THREE.Vector3();
+
+    let cameraActive = false;
+    let lastRippleX = 999;
+    let lastRippleZ = 999;
+    let wasPinching = false;
+
+    function projectNormToWater(nx, ny, targetVec) {
+      ndcTmp.set(nx * 2 - 1, -(ny * 2 - 1));
+      raycaster.setFromCamera(ndcTmp, camera);
+      return raycaster.ray.intersectPlane(waterPlane, targetVec) !== null;
+    }
+
+    function handleSinglePointerWater(nx, ny, isPinching) {
+      if (!projectNormToWater(nx, ny, hitPoint)) {
+        pointerMarker.visible = false;
+        return;
+      }
+      const { nd } = getPondNormalizedDist(hitPoint.x, hitPoint.z);
+      if (nd > 1.05) {
+        pointerMarker.visible = false;
+        wasPinching = isPinching;
+        return;
+      }
+
+      pointerMarker.visible = true;
+      pointerMarker.position.set(hitPoint.x, 0.06, hitPoint.z);
+      pointerMarker.material.color.setHex(isPinching ? 0xd4af37 : 0xf4a7b9);
+      pointerMarker.scale.setScalar(isPinching ? 1.25 : 0.95);
+
+      if (wasPinching && !isPinching) {
+        dropPelletsAt(hitPoint.x, hitPoint.z, 3);
+      } else if (!isPinching) {
+        if (Math.hypot(hitPoint.x - lastRippleX, hitPoint.z - lastRippleZ) > 0.6) {
+          addWaterRipple(hitPoint.x, hitPoint.z, 0.95);
+          lastRippleX = hitPoint.x;
+          lastRippleZ = hitPoint.z;
+          for (const koi of kois) {
+            if (Math.hypot(koi.x - hitPoint.x, koi.z - hitPoint.z) < 2.2) {
+              koi.startle(hitPoint.x, hitPoint.z);
+            }
+          }
+        }
+      }
+      wasPinching = isPinching;
+    }
+
+    // Fallback Mouse & Sentuh saat kamera mati (drag = orbit 360° & bawah air, scroll = zoom, klik = pelet)
+    let isDragging = false;
+    let dragMoved = false;
+    let lastPtrX = 0;
+    let lastPtrY = 0;
+    let lastPinchDist = null;
+
+    pondStage.addEventListener("contextmenu", (e) => e.preventDefault());
+
+    pondStage.addEventListener("mousedown", (e) => {
+      if (cameraActive || e.target.closest(".camera-widget")) return;
+      isDragging = true;
+      dragMoved = false;
+      lastPtrX = e.clientX;
+      lastPtrY = e.clientY;
+      pondStage.classList.add("dragging");
+    });
+
+    window.addEventListener("mousemove", (e) => {
+      if (cameraActive) return;
+      if (isDragging) {
+        const dx = e.clientX - lastPtrX;
+        const dy = e.clientY - lastPtrY;
+        if (Math.hypot(dx, dy) > 3) dragMoved = true;
+        orbit.targetAzimuth -= dx * 0.0065;
+        orbit.targetPolar += dy * 0.0065;
+        clampOrbit();
+        lastPtrX = e.clientX;
+        lastPtrY = e.clientY;
+      } else if (!e.target.closest(".camera-widget")) {
+        handleSinglePointerWater(e.clientX / window.innerWidth, e.clientY / window.innerHeight, false);
+      }
+    });
+
+    window.addEventListener("mouseup", (e) => {
+      if (!isDragging) return;
+      isDragging = false;
+      pondStage.classList.remove("dragging");
+      if (!dragMoved && !cameraActive && !e.target.closest(".camera-widget")) {
+        if (projectNormToWater(e.clientX / window.innerWidth, e.clientY / window.innerHeight, hitPoint)) {
+          dropPelletsAt(hitPoint.x, hitPoint.z, 3);
+        }
+      }
+    });
+
+    pondStage.addEventListener("wheel", (e) => {
+      if (cameraActive) return;
+      e.preventDefault();
+      orbit.targetRadius += e.deltaY * 0.012;
+      clampOrbit();
+    }, { passive: false });
+
+    pondStage.addEventListener("touchstart", (e) => {
+      if (cameraActive || e.target.closest(".camera-widget")) return;
+      if (e.touches.length === 1) {
+        isDragging = true;
+        dragMoved = false;
+        lastPtrX = e.touches[0].clientX;
+        lastPtrY = e.touches[0].clientY;
+      } else if (e.touches.length >= 2) {
+        isDragging = false;
+        lastPinchDist = Math.hypot(
+          e.touches[1].clientX - e.touches[0].clientX,
+          e.touches[1].clientY - e.touches[0].clientY
+        );
+      }
+    }, { passive: true });
+
+    pondStage.addEventListener("touchmove", (e) => {
+      if (cameraActive) return;
+      if (e.touches.length === 1 && isDragging) {
+        const dx = e.touches[0].clientX - lastPtrX;
+        const dy = e.touches[0].clientY - lastPtrY;
+        if (Math.hypot(dx, dy) > 4) dragMoved = true;
+        orbit.targetAzimuth -= dx * 0.007;
+        orbit.targetPolar += dy * 0.007;
+        clampOrbit();
+        lastPtrX = e.touches[0].clientX;
+        lastPtrY = e.touches[0].clientY;
+      } else if (e.touches.length >= 2 && lastPinchDist !== null) {
+        const d = Math.hypot(
+          e.touches[1].clientX - e.touches[0].clientX,
+          e.touches[1].clientY - e.touches[0].clientY
+        );
+        orbit.targetRadius *= lastPinchDist / Math.max(d, 10);
+        clampOrbit();
+        lastPinchDist = d;
+      }
+    }, { passive: true });
+
+    pondStage.addEventListener("touchend", (e) => {
+      if (cameraActive) return;
+      if (e.touches.length < 2) lastPinchDist = null;
+      if (e.touches.length === 0) {
+        if (isDragging && !dragMoved) {
+          if (projectNormToWater(lastPtrX / window.innerWidth, lastPtrY / window.innerHeight, hitPoint)) {
+            dropPelletsAt(hitPoint.x, hitPoint.z, 3);
+          }
+        }
+        isDragging = false;
+      }
+    }, { passive: true });
+
+    /* =====================================================================
+       11. MEDIAPIPE HANDS (2 TANGAN = ORBIT 360° & SELAM BAWAH AIR, 1 TANGAN = RIAK & PAKAN)
+       ===================================================================== */
+    const cameraWidget = document.getElementById("cameraWidget");
+    const videoEl = document.getElementById("webcam");
+    const handCanvas = document.getElementById("handCanvas");
+    const handCtx = handCanvas.getContext("2d");
+    const cameraOverlay = document.getElementById("cameraOverlay");
+    const startCameraBtn = document.getElementById("startCameraBtn");
+    const stopCameraBtn = document.getElementById("stopCameraBtn");
+
+    let streamRef = null;
+    let mpHands = null;
+    let sendingFrame = false;
+
+    const twoHandState = {
+      active: false,
+      prevMidX: 0.5,
+      prevMidY: 0.5,
+      prevSpan: 0.3
+    };
+
+    const HAND_CONNECTIONS = [
+      [0, 1], [1, 2], [2, 3], [3, 4],
+      [0, 5], [5, 6], [6, 7], [7, 8],
+      [5, 9], [9, 10], [10, 11], [11, 12],
+      [9, 13], [13, 14], [14, 15], [15, 16],
+      [13, 17], [17, 18], [18, 19], [19, 20],
+      [0, 17]
+    ];
+
+    function getPalmCenter(lm) {
+      return {
+        x: (lm[0].x + lm[5].x + lm[9].x + lm[17].x) * 0.25,
+        y: (lm[0].y + lm[5].y + lm[9].y + lm[17].y) * 0.25
+      };
+    }
+
+    function drawHandsOverlay(allLandmarks, isTwoHand, isPinching) {
+      handCanvas.width = videoEl.videoWidth || 640;
+      handCanvas.height = videoEl.videoHeight || 480;
+      handCtx.clearRect(0, 0, handCanvas.width, handCanvas.height);
+
+      for (const lm of allLandmarks) {
+        handCtx.strokeStyle = isTwoHand
+          ? "rgba(212, 175, 55, 0.92)"
+          : isPinching
+          ? "rgba(230, 185, 80, 0.9)"
+          : "rgba(244, 167, 185, 0.82)";
+        handCtx.lineWidth = 2.2;
+
+        for (const [a, b] of HAND_CONNECTIONS) {
+          handCtx.beginPath();
+          handCtx.moveTo(lm[a].x * handCanvas.width, lm[a].y * handCanvas.height);
+          handCtx.lineTo(lm[b].x * handCanvas.width, lm[b].y * handCanvas.height);
+          handCtx.stroke();
+        }
+
+        for (let i = 0; i < lm.length; i++) {
+          const highlight = i === 4 || i === 8;
+          handCtx.fillStyle = isTwoHand ? "#f3d678" : highlight ? "#ece6db" : "#f4a7b9";
+          handCtx.beginPath();
+          handCtx.arc(lm[i].x * handCanvas.width, lm[i].y * handCanvas.height, highlight ? 5 : 2.6, 0, Math.PI * 2);
+          handCtx.fill();
+        }
+      }
+
+      if (isTwoHand && allLandmarks.length >= 2) {
+        const c0 = getPalmCenter(allLandmarks[0]);
+        const c1 = getPalmCenter(allLandmarks[1]);
+        handCtx.strokeStyle = "rgba(212, 175, 55, 0.85)";
+        handCtx.setLineDash([6, 5]);
+        handCtx.lineWidth = 2;
+        handCtx.beginPath();
+        handCtx.moveTo(c0.x * handCanvas.width, c0.y * handCanvas.height);
+        handCtx.lineTo(c1.x * handCanvas.width, c1.y * handCanvas.height);
+        handCtx.stroke();
+        handCtx.setLineDash([]);
+      }
+    }
+
+    function onHandResults(results) {
+      if (!cameraActive) return;
+      const hands = results.multiHandLandmarks || [];
+
+      if (hands.length >= 2) {
+        const p0 = getPalmCenter(hands[0]);
+        const p1 = getPalmCenter(hands[1]);
+
+        const mx = 1.0 - (p0.x + p1.x) * 0.5;
+        const my = (p0.y + p1.y) * 0.5;
+        const span = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+
+        if (!twoHandState.active) {
+          twoHandState.active = true;
+          twoHandState.prevMidX = mx;
+          twoHandState.prevMidY = my;
+          twoHandState.prevSpan = span;
+        } else {
+          const dx = mx - twoHandState.prevMidX;
+          const dy = my - twoHandState.prevMidY;
+          const dSpan = span - twoHandState.prevSpan;
+
+          // Kiri/Kanan -> orbit 360° penuh
+          orbit.targetAzimuth -= dx * 5.2;
+          // Atas/Bawah -> elevasi dari atas kolam hingga menyelam ke bawah melihat ikan dari bawah!
+          orbit.targetPolar += dy * 4.4;
+          // Renggang/Rapatkan kedua tangan -> Zoom masuk/keluar
+          if (Math.abs(dSpan) > 0.004 && Math.abs(dSpan) < 0.18) {
+            orbit.targetRadius -= dSpan * 24.0;
+          }
+          clampOrbit();
+
+          twoHandState.prevMidX = mx;
+          twoHandState.prevMidY = my;
+          twoHandState.prevSpan = span;
+        }
+
+        pointerMarker.visible = false;
+        wasPinching = false;
+        cameraWidget.classList.add("active-two-hand");
+        drawHandsOverlay(hands, true, false);
+      } else if (hands.length === 1) {
+        twoHandState.active = false;
+        cameraWidget.classList.remove("active-two-hand");
+        const lm = hands[0];
+        const pinchDist = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y);
+        const isPinching = pinchDist < 0.055;
+
+        drawHandsOverlay(hands, false, isPinching);
+        handleSinglePointerWater(1.0 - lm[8].x, lm[8].y, isPinching);
+      } else {
+        twoHandState.active = false;
+        wasPinching = false;
+        pointerMarker.visible = false;
+        cameraWidget.classList.remove("active-two-hand");
+        handCtx.clearRect(0, 0, handCanvas.width, handCanvas.height);
+      }
+    }
+
+    async function processVideoFrame() {
+      if (!cameraActive) return;
+      if (videoEl.readyState >= 2 && mpHands && !sendingFrame) {
+        sendingFrame = true;
+        try {
+          await mpHands.send({ image: videoEl });
+        } catch (e) {
+          // Abaikan error frame tunggal
+        } finally {
+          sendingFrame = false;
+        }
+      }
+      if (cameraActive) requestAnimationFrame(processVideoFrame);
+    }
+
+    async function startCamera() {
+      camErrorInline.classList.remove("show");
+
+      if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showCamError("Buka lewat HTTPS atau localhost untuk mengaktifkan sensor kamera.");
+        return;
+      }
+
+      if (typeof Hands === "undefined") {
+        showCamError("MediaPipe gagal dimuat. Periksa koneksi internet.");
+        return;
+      }
+
+      try {
+        streamRef = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: false
+        });
+
+        videoEl.srcObject = streamRef;
+        await videoEl.play();
+
+        if (!mpHands) {
+          mpHands = new Hands({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+          });
+          mpHands.setOptions({
+            maxNumHands: 2,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.62,
+            minTrackingConfidence: 0.58
+          });
+          mpHands.onResults(onHandResults);
+        }
+
+        cameraActive = true;
+        cameraOverlay.classList.add("hidden");
+        stopCameraBtn.classList.add("visible");
+        requestAnimationFrame(processVideoFrame);
+      } catch (err) {
+        stopCamera();
+        showCamError(err && err.name === "NotAllowedError" ? "Izin kamera ditolak." : "Kamera tidak dapat dimulai.");
+      }
+    }
+
+    function stopCamera() {
+      cameraActive = false;
+      sendingFrame = false;
+      twoHandState.active = false;
+      if (streamRef) {
+        streamRef.getTracks().forEach((t) => t.stop());
+        streamRef = null;
+      }
+      if (videoEl.srcObject) {
+        videoEl.srcObject.getTracks().forEach((t) => t.stop());
+        videoEl.srcObject = null;
+      }
+      handCtx.clearRect(0, 0, handCanvas.width, handCanvas.height);
+      cameraOverlay.classList.remove("hidden");
+      stopCameraBtn.classList.remove("visible");
+      cameraWidget.classList.remove("active-two-hand");
+      pointerMarker.visible = false;
+      wasPinching = false;
+    }
+
+    startCameraBtn.addEventListener("click", startCamera);
+    stopCameraBtn.addEventListener("click", stopCamera);
+
+    /* =====================================================================
+       12. LOOP ANIMASI UTAMA 3D
+       ===================================================================== */
+    let lastFrameMs = performance.now();
+    let autoRippleTimer = 0;
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - lastFrameMs) / 1000);
+      lastFrameMs = now;
+      clockTime += dt;
+
+      updateOrbitCamera();
+
+      terrainUniforms.uTime.value = clockTime;
+      terrainUniforms.uFogDensity.value = scene.fog.density;
+      waterUniforms.uTime.value = clockTime;
+      waterUniforms.uFogDensity.value = scene.fog.density;
+      waterfallUniforms.uTime.value = clockTime;
+
+      // Cahaya bawah air & God Rays aktif saat kamera menyelam
+      underwaterBounceLight.intensity = 0.45 + underwaterBlend * 1.15;
+      rayMat.opacity = underwaterBlend * (0.09 + 0.03 * Math.sin(clockTime * 1.3));
+      godRaysGroup.visible = underwaterBlend > 0.02;
+
+      const flicker = 3.0 + Math.sin(clockTime * 7.2) * 0.16 + Math.cos(clockTime * 11.5) * 0.1;
+      lanternLight.intensity = flicker;
+      lanternCoreMat.emissiveIntensity = flicker * 0.78;
+
+      // Riak terus-menerus dari jatuhan air terjun
+      autoRippleTimer += dt;
+      if (autoRippleTimer > 0.52) {
+        autoRippleTimer = 0;
+        addWaterRipple(
+          WATERFALL_IMPACT.x + (Math.random() - 0.5) * 1.2,
+          WATERFALL_IMPACT.z + (Math.random() - 0.5) * 0.8,
+          0.68
+        );
+      }
+
+      const foamPulse = 0.92 + Math.sin(clockTime * 2.8) * 0.12;
+      entryFoam.scale.setScalar(foamPulse);
+      entryFoam.rotation.z = clockTime * 0.2;
+
+      // Update partikel kabut air terjun
+      const mPos = mistGeo.attributes.position;
+      for (let i = 0; i < mistCount; i++) {
+        const md = mistData[i];
+        const life = (clockTime * 0.52 + md.phase) % 1.0;
+        const p = mainWaterfallCurve.getPoint(md.baseT);
+        mPos.setXYZ(
+          i,
+          p.x + md.ox + Math.sin(md.phase + clockTime * 1.3) * 0.45,
+          p.y + life * 1.1,
+          p.z + Math.cos(md.phase + clockTime * 1.1) * 0.45
+        );
+      }
+      mPos.needsUpdate = true;
+
+      // Update gelembung udara bawah air
+      const bPos = bubbleGeo.attributes.position;
+      for (let i = 0; i < bubbleCount; i++) {
+        let by = bPos.getY(i) + bubbleSpeeds[i] * dt;
+        if (by > -0.08) by = -3.1;
+        bPos.setY(i, by);
+      }
+      bPos.needsUpdate = true;
+
+      // Tanaman air & teratai bergoyang
+      for (const plant of underwaterPlants) {
+        plant.userData.phase += dt * 1.3;
+        plant.rotation.z = Math.sin(plant.userData.phase) * 0.12;
+      }
+      for (const pad of lilyPads) {
+        pad.userData.phase += dt * 1.1;
+        pad.position.y = (pad.children.length > 0 ? 0.04 : 0.03) + Math.sin(pad.userData.phase) * 0.01;
+      }
+
+      // Update 9 ikan koi
+      for (let i = 0; i < kois.length; i++) {
+        kois[i].update(dt, kois, i);
+      }
+
+      // Update pelet pakan
+      for (const pel of pellets3D) {
+        pel.userData.phase += dt * 3.0;
+        pel.position.y = 0.045 + Math.sin(pel.userData.phase) * 0.015;
+      }
+
+      // Update ~140 kelopak sakura berjatuhan & mengapung
+      for (let i = 0; i < sakuraPetals.length; i++) {
+        const p = sakuraPetals[i];
+        const u = p.userData;
+        u.sway += dt * 1.75;
+        if (!u.floating) {
+          p.position.x += u.vx + Math.sin(u.sway) * 0.012;
+          p.position.y += u.vy;
+          p.position.z += u.vz + Math.cos(u.sway * 0.85) * 0.01;
+          p.rotation.x += u.rotSpeed;
+          p.rotation.y += u.rotSpeed * 0.8;
+
+          if (p.position.y <= 0.035) {
+            const { nd } = getPondNormalizedDist(p.position.x, p.position.z);
+            if (nd < 0.94) {
+              u.floating = true;
+              p.position.y = 0.035;
+              p.rotation.set(-Math.PI / 2, 0, Math.random() * Math.PI * 2);
+              u.vx = 0.003;
+              u.vz = 0.003;
+              if (Math.random() > 0.65) addWaterRipple(p.position.x, p.position.z, 0.24);
+            } else {
+              resetPetalToCanopy(p);
+            }
+          }
+        } else {
+          const dxS = p.position.x - WATERFALL_IMPACT.x;
+          const dzS = p.position.z - WATERFALL_IMPACT.z;
+          const dS = Math.hypot(dxS, dzS) || 1;
+          const current = Math.exp(-dS * 0.35) * 0.02;
+          u.vx += ((dxS / dS) * current - u.vx) * 0.03;
+          u.vz += ((dzS / dS) * current - u.vz) * 0.03;
+
+          p.position.x += u.vx + Math.sin(u.sway) * 0.0025;
+          p.position.z += u.vz + Math.cos(u.sway) * 0.0025;
+          p.position.y = 0.035 + Math.sin(u.sway * 1.3) * 0.006;
+          p.rotation.z += 0.003;
+
+          const { nd } = getPondNormalizedDist(p.position.x, p.position.z);
+          if (nd > 0.94) {
+            resetPetalToCanopy(p);
+          }
+        }
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    window.onload = function () {
+      animate(performance.now());
+    };
+  </script>
+</body>
+</html>
